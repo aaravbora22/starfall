@@ -234,6 +234,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             //    by the counter), so we apply the damage once per hit.
             int bulletHits = Collision.countEnemyBulletsVsPlayer(enemies, player);
             bulletHits += Collision.countBulletsVsPlayer(bossBullets, player);
+            if (bulletHits > 0) {
+                player.flashOnDamage();
+            }
             for (int i = 0; i < bulletHits; i++) {
                 gameState.applyBulletHit();
             }
@@ -247,6 +250,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
                 enemies.remove(ram);
                 sprites.remove(ram);
                 gameState.applyShipCollision();
+                player.flashOnDamage();
             }
         }
 
@@ -274,6 +278,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
                 chaseEnemies.remove(ram);
                 sprites.remove(ram);
                 gameState.applyShipCollision();
+                player.flashOnDamage();
                 if (levelProgression.getCurrentLevel() != LevelProgression.MAX_LEVEL) {
                     scheduleChaseRespawn();
                 }

@@ -40,6 +40,7 @@ public class ChaseEnemy implements Sprite {
 
     // Animation tracker for a pulsing glow effect
     private int animationStep = 0;
+    private double rotationAngle;
 
     /**
      * Creates a chase enemy at the given starting position.
@@ -98,6 +99,9 @@ public class ChaseEnemy implements Sprite {
         double nx = dx / dist;
         double ny = dy / dist;
 
+        if (movementSpeed != 0) {
+            rotationAngle = Math.atan2(-nx, ny);
+        }
         this.x += nx * movementSpeed;
         this.y += ny * movementSpeed;
     }
@@ -111,6 +115,7 @@ public class ChaseEnemy implements Sprite {
      */
     public void update(double playerX, double playerY) {
         stepMovement(playerX, playerY);
+        animationStep++;
     }
 
     // --- Accessors ---
@@ -164,15 +169,18 @@ public class ChaseEnemy implements Sprite {
      */
     @Override
     public void draw(Graphics2D g, double xx, double yy, int frameW, int frameH) {
-        int px = (int) x;
-        int py = (int) y;
+        int px = (int) xx;
+        int py = (int) yy;
+        Graphics2D graphics = (Graphics2D) g.create();
+        graphics.rotate(rotationAngle, xx + SHIP_WIDTH / 2.0,
+                yy + SHIP_HEIGHT / 2.0);
 
         // Enable smooth drawing
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+        graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                 RenderingHints.VALUE_ANTIALIAS_ON);
 
         // Side fins (drawn first so the body overlaps them)
-        g.setColor(new Color(90, 70, 180));
+        graphics.setColor(new Color(90, 70, 180));
         Polygon leftFin = new Polygon(
                 new int[] {px + 6, px - 4, px + 14},
                 new int[] {py + SHIP_HEIGHT / 2, py + SHIP_HEIGHT / 2 - 8, py + SHIP_HEIGHT / 2 + 12},
@@ -181,34 +189,32 @@ public class ChaseEnemy implements Sprite {
                 new int[] {px + SHIP_WIDTH - 6, px + SHIP_WIDTH + 4, px + SHIP_WIDTH - 14},
                 new int[] {py + SHIP_HEIGHT / 2, py + SHIP_HEIGHT / 2 - 8, py + SHIP_HEIGHT / 2 + 12},
                 3);
-        g.fill(leftFin);
-        g.fill(rightFin);
+        graphics.fill(leftFin);
+        graphics.fill(rightFin);
 
         // Engine glow at the top (the ship faces the player, thrusters at top)
         int glow = 5 + (animationStep % 4) * 2;
-        g.setColor(new Color(130, 100, 255));
-        g.fillRect(px + SHIP_WIDTH / 2 - 6, py - glow, 12, glow);
+        graphics.setColor(new Color(130, 100, 255));
+        graphics.fillRect(px + SHIP_WIDTH / 2 - 6, py - glow, 12, glow);
 
         // Main body - diamond shape pointing toward the player
-        g.setColor(new Color(110, 80, 200));
+        graphics.setColor(new Color(110, 80, 200));
         Polygon body = new Polygon(
                 new int[] {px + SHIP_WIDTH / 2, px + SHIP_WIDTH - 4, px + SHIP_WIDTH / 2, px + 4},
                 new int[] {py + SHIP_HEIGHT, py + SHIP_HEIGHT / 2, py, py + SHIP_HEIGHT / 2},
                 4);
-        g.fill(body);
-        g.setColor(new Color(60, 40, 130));
-        g.draw(body);
+        graphics.fill(body);
+        graphics.setColor(new Color(60, 40, 130));
+        graphics.draw(body);
 
         // Pulsing energy core near the wide (bottom) end
         int pulse = 8 + (animationStep % 3) * 2;
-        g.setColor(new Color(200, 180, 255));
-        g.fillOval(px + SHIP_WIDTH / 2 - pulse / 2,
+        graphics.setColor(new Color(200, 180, 255));
+        graphics.fillOval(px + SHIP_WIDTH / 2 - pulse / 2,
                 py + SHIP_HEIGHT / 2 - pulse / 2, pulse, pulse);
-        g.setColor(new Color(80, 50, 160));
-        g.drawOval(px + SHIP_WIDTH / 2 - pulse / 2,
+        graphics.setColor(new Color(80, 50, 160));
+        graphics.drawOval(px + SHIP_WIDTH / 2 - pulse / 2,
                 py + SHIP_HEIGHT / 2 - pulse / 2, pulse, pulse);
-
-        // Increment the animation loop
-        this.animationStep++;
+        graphics.dispose();
     }
 }

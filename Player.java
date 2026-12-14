@@ -26,6 +26,8 @@ public class Player implements Sprite {
 
     // Animation tracker for the engine flicker
     private int animationStep = 0;
+    private int damageFlashTicks = 0;
+    private double horizontalMovement;
 
     public Player() {
         // Start at the origin; the real spawn point is set on the first draw
@@ -60,7 +62,17 @@ public class Player implements Sprite {
 
     // Advances the ship by one tick. Called by the game loop each frame.
     public void update() {
+        double previousX = movement.getX();
         movement.step();
+        horizontalMovement = movement.getX() - previousX;
+        animationStep++;
+        if (damageFlashTicks > 0) {
+            damageFlashTicks--;
+        }
+    }
+
+    public void flashOnDamage() {
+        damageFlashTicks = 6;
     }
 
     /*
@@ -84,13 +96,18 @@ public class Player implements Sprite {
 
         int px = (int) movement.getX();
         int py = (int) movement.getY();
+        Graphics2D graphics = (Graphics2D) g.create();
+        double tilt = horizontalMovement > 0 ? Math.toRadians(7)
+                : horizontalMovement < 0 ? -Math.toRadians(7) : 0;
+        graphics.rotate(tilt, px + SHIP_WIDTH / 2.0, py + SHIP_HEIGHT / 2.0);
+        boolean flashing = damageFlashTicks > 0 && damageFlashTicks % 2 == 0;
 
         // Enable smooth drawing
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+        graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                 RenderingHints.VALUE_ANTIALIAS_ON);
 
         // Wings (drawn first so the body overlaps them)
-        g.setColor(new Color(120, 144, 180));
+        g.setColor(flashing ? new Color(235, 245, 255) : new Color(120, 144, 180));
         Polygon leftWing = new Polygon(
                 new int[] {px + 8, px, px + 18},
                 new int[] {py + 40, py + 72, py + 62},
@@ -99,38 +116,46 @@ public class Player implements Sprite {
                 new int[] {px + SHIP_WIDTH - 8, px + SHIP_WIDTH, px + SHIP_WIDTH - 18},
                 new int[] {py + 40, py + 72, py + 62},
                 3);
-        g.fill(leftWing);
-        g.fill(rightWing);
+        graphics.fill(leftWing);
+        graphics.fill(rightWing);
 
-        // Engine flame (flickers as the ship idles)
-        int flameLength = 10 + (animationStep % 3) * 4;
-        g.setColor(new Color(255, 140, 40));
+        // Engine flame flickers in both length and brightness.
+        double flicker = 0.5 + 0.5 * Math.sin(animationStep * 0.65);
+        int flameLength = 10 + (int) (flicker * 12);
+        graphics.setColor(new Color(255, (int) (95 + flicker * 90),
+                (int) (30 + flicker * 35), (int) (180 + flicker * 75)));
         Polygon flame = new Polygon(
                 new int[] {px + SHIP_WIDTH / 2 - 8, px + SHIP_WIDTH / 2, px + SHIP_WIDTH / 2 + 8},
                 new int[] {py + SHIP_HEIGHT - 6, py + SHIP_HEIGHT - 6 + flameLength, py + SHIP_HEIGHT - 6},
                 3);
-        g.fill(flame);
+        graphics.fill(flame);
+        graphics.setColor(new Color(255, 225, 140, 220));
+        Polygon innerFlame = new Polygon(
+                new int[] {px + SHIP_WIDTH / 2 - 4, px + SHIP_WIDTH / 2,
+                        px + SHIP_WIDTH / 2 + 4},
+                new int[] {py + SHIP_HEIGHT - 6, py + SHIP_HEIGHT - 6
+                        + flameLength * 2 / 3, py + SHIP_HEIGHT - 6},
+                3);
+        graphics.fill(innerFlame);
 
         // Main body - sleek arrowhead pointing up
-        g.setColor(new Color(210, 220, 235));
+        graphics.setColor(flashing ? Color.WHITE : new Color(210, 220, 235));
         Polygon body = new Polygon(
                 new int[] {px + SHIP_WIDTH / 2, px + SHIP_WIDTH - 10, px + SHIP_WIDTH - 10,
                         px + 10, px + 10},
                 new int[] {py, py + 35, py + SHIP_HEIGHT - 6,
                         py + SHIP_HEIGHT - 6, py + 35},
                 5);
-        g.fill(body);
-        g.setColor(new Color(90, 105, 135));
-        g.draw(body);
+        graphics.fill(body);
+        graphics.setColor(flashing ? Color.WHITE : new Color(90, 105, 135));
+        graphics.draw(body);
 
         // Cockpit
-        g.setColor(new Color(80, 200, 255));
-        g.fillOval(px + SHIP_WIDTH / 2 - 7, py + 26, 14, 18);
-        g.setColor(new Color(30, 110, 160));
-        g.drawOval(px + SHIP_WIDTH / 2 - 7, py + 26, 14, 18);
-
-        // Increment the animation loop
-        this.animationStep++;
+        graphics.setColor(flashing ? Color.WHITE : new Color(80, 200, 255));
+        graphics.fillOval(px + SHIP_WIDTH / 2 - 7, py + 26, 14, 18);
+        graphics.setColor(flashing ? Color.WHITE : new Color(30, 110, 160));
+        graphics.drawOval(px + SHIP_WIDTH / 2 - 7, py + 26, 14, 18);
+        graphics.dispose();
     }
 
     // Method to get x value for draw

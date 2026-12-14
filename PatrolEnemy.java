@@ -235,6 +235,7 @@ public class PatrolEnemy implements Sprite {
         if (canFire()) {
             fire();
         }
+        animationStep++;
     }
 
     // --- Accessors ---
@@ -324,9 +325,13 @@ public class PatrolEnemy implements Sprite {
 
         // Engine glow at the top (the ship faces downward, so its thrusters
         // flicker along the upper edge).
-        int glow = 6 + (animationStep % 3) * 2;
-        g.setColor(new Color(255, 120, 60));
+        double pulse = 0.5 + 0.5 * Math.sin(animationStep * 0.55);
+        int glow = 5 + (int) (pulse * 9);
+        g.setColor(new Color(255, (int) (90 + pulse * 90),
+                (int) (45 + pulse * 35), (int) (170 + pulse * 85)));
         g.fillRect(px + SHIP_WIDTH / 2 - 8, py - glow, 16, glow);
+        g.setColor(new Color(255, 225, 150, 220));
+        g.fillRect(px + SHIP_WIDTH / 2 - 3, py - glow, 6, Math.max(2, glow / 2));
 
         // Main body - arrowhead pointing DOWN toward the player
         g.setColor(new Color(205, 95, 110));
@@ -345,8 +350,5 @@ public class PatrolEnemy implements Sprite {
         g.fillOval(px + SHIP_WIDTH / 2 - 6, py + 8, 12, 12);
         g.setColor(new Color(40, 130, 70));
         g.drawOval(px + SHIP_WIDTH / 2 - 6, py + 8, 12, 12);
-
-        // Increment the animation loop
-        this.animationStep++;
     }
 }
