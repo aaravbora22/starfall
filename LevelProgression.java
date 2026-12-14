@@ -4,6 +4,9 @@
  * This class tracks the active level, the brief transition between levels, and
  * the temporary victory condition after the final level. It has no rendering
  * or Swing dependencies.
+ *
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public final class LevelProgression {
 

@@ -26,8 +26,8 @@ import java.util.Random;
  * rock's silhouette stable across frames (no flicker) while still making each
  * asteroid look distinct.
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public class Asteroid implements Sprite {
 

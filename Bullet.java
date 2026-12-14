@@ -11,8 +11,8 @@ import java.awt.*;
  * The only AWT dependency is the {@link #draw(Graphics2D)} method at the very
  * bottom of the file, which renders the bullet as a small glowing laser bolt.
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public class Bullet {
 

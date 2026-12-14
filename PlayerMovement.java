@@ -9,8 +9,8 @@
  * Keeping this logic separate from the rendering code in Player lets us
  * unit-test the movement behavior directly with JUnit later.
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public class PlayerMovement {
 

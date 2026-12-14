@@ -25,8 +25,8 @@ import java.util.List;
  * Firing is gated by an injectable {@link Clock} (mirroring {@link Weapon}) so
  * a test can advance time deterministically to verify the shoot interval.
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public class PatrolEnemy implements Sprite {
 

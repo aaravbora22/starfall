@@ -4,6 +4,9 @@ import java.util.List;
 
 /**
  * Testable boss attack and summon timing, independent of Swing and rendering.
+ *
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public final class BossAttackController {
 

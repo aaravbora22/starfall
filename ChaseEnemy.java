@@ -19,8 +19,8 @@ import java.awt.*;
  *       should call each frame.</li>
  * </ul>
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public class ChaseEnemy implements Sprite {
 

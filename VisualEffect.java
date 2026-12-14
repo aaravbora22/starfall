@@ -4,6 +4,12 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 
+/**
+ * Short-lived visual effects advanced by the game loop.
+ *
+ * @author Aarav Bora
+ * @version December 10 2026
+ */
 final class VisualEffect {
 
     enum Type {

@@ -18,8 +18,8 @@ import java.util.List;
  * clock and advance it by exact amounts to verify the 200 ms cooldown
  * deterministically, without any real time passing.
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public class Weapon {
 

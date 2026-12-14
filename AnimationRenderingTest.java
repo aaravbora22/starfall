@@ -4,6 +4,10 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import org.junit.jupiter.api.Test;
 
+/**
+ * @author Aarav Bora
+ * @version December 10 2026
+ */
 class AnimationRenderingTest {
 
     @Test

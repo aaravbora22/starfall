@@ -26,8 +26,8 @@ import java.util.Random;
  * exact positions/type returned. The spawner never draws anything: rendering is
  * entirely the job of {@link Pickup}.
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public final class PickupSpawner {
 

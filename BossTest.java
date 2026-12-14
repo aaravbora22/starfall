@@ -4,6 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+/**
+ * @author Aarav Bora
+ * @version December 10 2026
+ */
 class BossTest {
 
     @Test

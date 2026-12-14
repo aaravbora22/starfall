@@ -4,6 +4,9 @@ import java.awt.*;
  * Final-level boss with independently testable movement, health, and phase
  * rules. Rendering is confined to {@link #draw(Graphics2D, double, double,
  * int, int)}.
+ *
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public class Boss implements Sprite {
 

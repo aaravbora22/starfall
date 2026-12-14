@@ -6,8 +6,8 @@ import javax.swing.*;
  * Creates the SwingUtilities invoke later
  * Initializes the GamePanel object and adds sprites
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 
 public class Main {

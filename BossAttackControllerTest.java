@@ -6,6 +6,10 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
+/**
+ * @author Aarav Bora
+ * @version December 10 2026
+ */
 class BossAttackControllerTest {
 
     @Test

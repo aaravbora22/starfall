@@ -13,6 +13,10 @@ import java.util.List;
 import javax.swing.Timer;
 import org.junit.jupiter.api.Test;
 
+/**
+ * @author Aarav Bora
+ * @version December 10 2026
+ */
 class GameLogicTest {
 
     @Test

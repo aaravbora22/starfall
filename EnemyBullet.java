@@ -13,8 +13,8 @@ import java.awt.*;
  * different from the player's thin cyan laser bolt so the two are easy to
  * tell apart mid-game.
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public class EnemyBullet {
 

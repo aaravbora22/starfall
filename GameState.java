@@ -28,8 +28,8 @@
  * {@link GamePanel}. Keeping these concerns apart lets each be tested in
  * isolation.
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public final class GameState {
 

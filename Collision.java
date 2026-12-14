@@ -25,8 +25,8 @@ import java.util.List;
  * The collision resolvers consume projectiles that hit and never touch a
  * Graphics object. Boss hits also delegate health changes to {@link Boss}.
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public final class Collision {
 

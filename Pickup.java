@@ -22,8 +22,8 @@ import java.awt.*;
  *       the item with Graphics2D. It only reads state and never mutates it.</li>
  * </ul>
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 public class Pickup implements Sprite {
 

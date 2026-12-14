@@ -5,8 +5,8 @@ import java.awt.*;
  * A sprite that draws the player's spaceship using Graphics2D shapes.
  * The spaceship is positioned at the bottom center of the screen.
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 
 public class Player implements Sprite {

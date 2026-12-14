@@ -16,8 +16,8 @@ import javax.swing.*;
  * Constructor sets background color, initializes the sprite array, generates
  * the starfield, and starts an animation timer
  *
- * @author Purdue CS
- * @version April 10, 2026
+ * @author Aarav Bora
+ * @version December 10 2026
  */
 
 class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotionListener {
