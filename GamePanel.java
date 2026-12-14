@@ -49,6 +49,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
     // The spawn timing and placement rules live in the pure PickupSpawner; the
     // health/score effects live in GameState. This list only holds the items.
     private final ArrayList<Pickup> pickups;
+    private final ArrayList<VisualEffect> visualEffects;
     private PickupSpawner pickupSpawner;
 
     // Respawn bookkeeping for chase enemies.
@@ -103,6 +104,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         bossBullets = new ArrayList<>();
         asteroids = new ArrayList<>();
         pickups = new ArrayList<>();
+        visualEffects = new ArrayList<>();
         pickupSpawner = new PickupSpawner();
         gameState = new GameState();
         setFocusable(true);
@@ -188,6 +190,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             advanceBossBullets();
             updateBossAttacks();
         }
+        updateVisualEffects();
         handleCollisions();
         if (levelProgression.getCurrentLevel() == LevelProgression.MAX_LEVEL
                 && boss != null && boss.isDefeated()) {
@@ -222,6 +225,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             enemies.remove(dead);
             sprites.remove(dead);
             gameState.addEnemyKill();
+            spawnVisualEffect(dead.getX() + PatrolEnemy.getShipWidth() / 2.0,
+                    dead.getY() + PatrolEnemy.getShipHeight() / 2.0,
+                    VisualEffect.Type.ENEMY_DESTRUCTION);
         }
 
         if (boss != null && Collision.resolvePlayerBulletsVsBoss(weapon, boss)) {
@@ -251,6 +257,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
                 sprites.remove(ram);
                 gameState.applyShipCollision();
                 player.flashOnDamage();
+                spawnVisualEffect(ram.getX() + PatrolEnemy.getShipWidth() / 2.0,
+                        ram.getY() + PatrolEnemy.getShipHeight() / 2.0,
+                        VisualEffect.Type.ENEMY_DESTRUCTION);
             }
         }
 
@@ -263,6 +272,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             chaseEnemies.remove(dead);
             sprites.remove(dead);
             gameState.addChaseEnemyKill();
+            spawnVisualEffect(dead.getX() + ChaseEnemy.getShipWidth() / 2.0,
+                    dead.getY() + ChaseEnemy.getShipHeight() / 2.0,
+                    VisualEffect.Type.ENEMY_DESTRUCTION);
             if (levelProgression.getCurrentLevel() != LevelProgression.MAX_LEVEL) {
                 scheduleChaseRespawn();
             }
@@ -279,6 +291,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
                 sprites.remove(ram);
                 gameState.applyShipCollision();
                 player.flashOnDamage();
+                spawnVisualEffect(ram.getX() + ChaseEnemy.getShipWidth() / 2.0,
+                        ram.getY() + ChaseEnemy.getShipHeight() / 2.0,
+                        VisualEffect.Type.ENEMY_DESTRUCTION);
                 if (levelProgression.getCurrentLevel() != LevelProgression.MAX_LEVEL) {
                     scheduleChaseRespawn();
                 }
@@ -299,6 +314,11 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             List<Pickup> collected =
                     Collision.findPickupsCollidingWithPlayer(pickups, player);
             for (Pickup p : collected) {
+                VisualEffect.Type effectType = p.getType() == Pickup.Type.HEALTH
+                        ? VisualEffect.Type.HEALTH_PICKUP
+                        : VisualEffect.Type.CRYSTAL_PICKUP;
+                spawnVisualEffect(p.getX() + Pickup.getSize() / 2.0,
+                        p.getY() + Pickup.getSize() / 2.0, effectType);
                 if (p.getType() == Pickup.Type.HEALTH) {
                     gameState.applyHealthPickup();
                 } else {
@@ -308,6 +328,21 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
                 sprites.remove(p);
             }
         }
+    }
+
+    private void updateVisualEffects() {
+        Iterator<VisualEffect> iterator = visualEffects.iterator();
+        while (iterator.hasNext()) {
+            VisualEffect effect = iterator.next();
+            effect.update();
+            if (effect.isExpired()) {
+                iterator.remove();
+            }
+        }
+    }
+
+    private void spawnVisualEffect(double x, double y, VisualEffect.Type type) {
+        visualEffects.add(new VisualEffect(x, y, type));
     }
 
     // Advances the pickup spawn timer by one tick and, when an interval has
@@ -559,6 +594,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         chaseEnemies.clear();
         asteroids.clear();
         pickups.clear();
+        visualEffects.clear();
         bossBullets.clear();
         chaseRespawnQueue.clear();
         chaseTotalSpawned = 0;
@@ -654,6 +690,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         for (EnemyBullet bullet : bossBullets) {
             bullet.draw(g2d);
         }
+        for (VisualEffect effect : visualEffects) {
+            effect.draw(g2d);
+        }
 
         // Draw the heads-up display. This is read-only presentation.
         drawHud(g2d);
@@ -675,60 +714,108 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
                 RenderingHints.VALUE_ANTIALIAS_ON);
 
         final int barH = 40;
-        // Translucent backing strip so text is readable but gameplay shows
-        // faintly through it.
         g.setColor(new Color(5, 1, 20, 170));
         g.fillRect(0, 0, w, barH);
-        // A single cyan hairline under the strip ties it to the space theme.
         g.setColor(new Color(120, 220, 255, 160));
         g.fillRect(0, barH - 1, w, 1);
 
-        int pad = 12;
-        int baseline = 16;
-
-        // Score, on the left in calm cyan.
-        g.setFont(new Font("Monospaced", Font.BOLD, 16));
-        g.setColor(new Color(120, 220, 255));
+        int pad = Math.max(6, Math.min(12, w / 64));
+        int baseline = 25;
+        int fontSize = Math.max(10, Math.min(16, w / 50));
         String scoreText = "SCORE " + gameState.getScore();
-        g.drawString(scoreText, pad, baseline + 8);
+        String levelText = "LEVEL " + levelProgression.getCurrentLevel();
+        Font scoreFont = fittedFont(g, scoreText, "Monospaced", Font.BOLD,
+                fontSize, 9, Math.max(1, w / 3));
+        Font levelFont = fittedFont(g, levelText, "Monospaced", Font.BOLD,
+                fontSize, 9, Math.max(1, w / 4));
+        g.setFont(scoreFont);
+        g.setColor(new Color(120, 220, 255));
+        g.drawString(scoreText, pad, baseline);
 
-        // Health bar in the middle: label + bordered track + green-to-red fill
-        // + the numerical value.
         int health = gameState.getHealth();
-        int hx = pad + g.getFontMetrics().stringWidth("SCORE 00000") + 18;
-        int trackW = 180;
+        String healthText = health + "/" + GameState.MAX_HEALTH;
+        Font healthFont = new Font("Monospaced", Font.BOLD,
+                Math.max(9, Math.min(13, fontSize - 2)));
+        int scoreRight = pad + g.getFontMetrics(scoreFont).stringWidth(scoreText);
+        int levelWidth = g.getFontMetrics(levelFont).stringWidth(levelText);
+        int levelX = w - pad - levelWidth;
+        int healthStart = scoreRight + pad;
+        int healthEnd = levelX - pad;
+        int availableHealthWidth = Math.max(0, healthEnd - healthStart);
+
+        g.setFont(healthFont);
+        int labelWidth = g.getFontMetrics().stringWidth("HP");
+        int valueWidth = g.getFontMetrics().stringWidth(healthText);
+        int trackW = Math.min(150,
+                Math.max(0, availableHealthWidth - labelWidth - valueWidth - 16));
         int trackH = 16;
         int trackY = (barH - trackH) / 2;
 
-        g.setFont(new Font("Monospaced", Font.BOLD, 14));
-        g.setColor(new Color(200, 210, 240));
-        g.drawString("HP", hx, baseline + 9);
-        int barX = hx + g.getFontMetrics().stringWidth("HP") + 8;
+        if (trackW >= 36) {
+            int groupWidth = labelWidth + 8 + trackW + 8 + valueWidth;
+            int groupX = healthStart + (availableHealthWidth - groupWidth) / 2;
+            g.setColor(new Color(200, 210, 240));
+            g.drawString("HP", groupX, baseline);
+            int barX = groupX + labelWidth + 8;
+            g.setColor(new Color(40, 44, 66));
+            g.fillRect(barX, trackY, trackW, trackH);
+            g.setColor(new Color(120, 130, 170));
+            g.drawRect(barX, trackY, trackW, trackH);
 
-        // Empty track with a thin border.
-        g.setColor(new Color(40, 44, 66));
-        g.fillRect(barX, trackY, trackW, trackH);
-        g.setColor(new Color(120, 130, 170));
-        g.drawRect(barX, trackY, trackW, trackH);
+            double fraction = (double) health / GameState.MAX_HEALTH;
+            int fillWidth = (int) Math.round(fraction * trackW);
+            int ratio = (int) Math.round(fraction * 255);
+            g.setColor(new Color(255 - ratio, ratio, 80));
+            g.fillRect(barX, trackY, fillWidth, trackH);
 
-        // Filled portion, tinted green (full) to red (empty).
-        double frac = (double) health / GameState.MAX_HEALTH;
-        int fillW = (int) Math.round(frac * trackW);
-        int ratio = (int) Math.round(frac * 255);
-        g.setColor(new Color(255 - ratio, ratio, 80));
-        g.fillRect(barX, trackY, fillW, trackH);
+            g.setColor(new Color(230, 235, 255));
+            g.drawString(healthText, barX + trackW + 8, baseline);
+        } else if (availableHealthWidth > 0) {
+            String compactHealth = "HP " + healthText;
+            Font compactFont = fittedFont(g, compactHealth, "Monospaced",
+                    Font.BOLD, Math.max(9, fontSize - 2), 8,
+                    availableHealthWidth);
+            g.setFont(compactFont);
+            g.setColor(new Color(230, 235, 255));
+            g.drawString(compactHealth,
+                    healthStart + (availableHealthWidth
+                            - g.getFontMetrics().stringWidth(compactHealth)) / 2,
+                    baseline);
+        }
 
-        // Numerical health value just after the bar.
-        g.setColor(new Color(230, 235, 255));
-        g.drawString(health + "/" + GameState.MAX_HEALTH,
-                barX + trackW + 10, baseline + 9);
-
-        // Current level, right-aligned in the strip.
-        g.setFont(new Font("Monospaced", Font.BOLD, 16));
-        String levelText = "LEVEL " + levelProgression.getCurrentLevel();
-        int lw = g.getFontMetrics().stringWidth(levelText);
+        g.setFont(levelFont);
         g.setColor(new Color(120, 220, 255));
-        g.drawString(levelText, w - pad - lw, baseline + 8);
+        g.drawString(levelText, levelX, baseline);
+    }
+
+    private static Font fittedFont(Graphics2D g, String text, String family,
+            int style, int maxSize, int minSize, int maxWidth) {
+        for (int size = maxSize; size >= minSize; size--) {
+            Font font = new Font(family, style, size);
+            if (g.getFontMetrics(font).stringWidth(text) <= maxWidth) {
+                return font;
+            }
+        }
+        return new Font(family, style, minSize);
+    }
+
+    private static void drawGlassPanel(Graphics2D g, Rectangle bounds,
+            Color accent) {
+        if (bounds.width <= 0 || bounds.height <= 0) {
+            return;
+        }
+        g.setColor(new Color(5, 1, 20, 225));
+        g.fillRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 20, 20);
+        g.setColor(new Color(accent.getRed(), accent.getGreen(),
+                accent.getBlue(), 175));
+        g.setStroke(new BasicStroke(1.5f));
+        g.drawRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 20, 20);
+        if (bounds.height > 32) {
+            g.setColor(new Color(accent.getRed(), accent.getGreen(),
+                    accent.getBlue(), 190));
+            g.fillRoundRect(bounds.x + 14, bounds.y + 16, 3,
+                    bounds.height - 32, 3, 3);
+        }
     }
 
     private void drawBossHealthBar(Graphics2D g) {
@@ -772,12 +859,18 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
 
         int cx = w / 2;
         int cy = h / 2;
+        int panelWidth = Math.min(680, Math.max(0, w - 32));
+        int panelHeight = Math.min(440, Math.max(0, h - 24));
+        int panelX = cx - panelWidth / 2;
+        int panelY = cy - panelHeight / 2;
+        drawGlassPanel(g, new Rectangle(panelX, panelY, panelWidth, panelHeight),
+                new Color(120, 220, 255));
 
-        // Title, with a soft cyan glow to match the space theme.
-        g.setFont(new Font("SansSerif", Font.BOLD, 64));
         String title = "STARFALL";
+        int titleY = Math.max(panelY + 70, cy - 150);
+        g.setFont(fittedFont(g, title, "SansSerif", Font.BOLD, 64, 32,
+                Math.max(1, panelWidth - 48)));
         int tw = g.getFontMetrics().stringWidth(title);
-        int titleY = cy - 150;
         g.setColor(new Color(120, 220, 255, 90));
         g.drawString(title, cx - tw / 2 - 2, titleY + 2);
         g.setColor(new Color(120, 220, 255, 60));
@@ -785,45 +878,48 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         g.setColor(new Color(190, 240, 255));
         g.drawString(title, cx - tw / 2, titleY);
 
-        // Goal statement.
-        g.setFont(new Font("SansSerif", Font.PLAIN, 18));
-        String goal = "Survive the asteroid field and destroy the enemy fleet.";
-        int gw = g.getFontMetrics().stringWidth(goal);
+        String[] goals = {
+                "Survive the asteroid field and",
+                "destroy the enemy fleet."
+        };
+        g.setFont(fittedFont(g, goals[0], "SansSerif", Font.PLAIN,
+                18, 12, Math.max(1, panelWidth - 48)));
         g.setColor(new Color(220, 225, 250));
-        g.drawString(goal, cx - gw / 2, titleY + 48);
+        for (int i = 0; i < goals.length; i++) {
+            int goalWidth = g.getFontMetrics().stringWidth(goals[i]);
+            g.drawString(goals[i], cx - goalWidth / 2, titleY + 44 + i * 21);
+        }
 
-        // Controls block, centered on the widest line.
-        g.setFont(new Font("Monospaced", Font.BOLD, 16));
         String[] lines = {
                 "MOVE    W A S D  or  Arrow Keys",
                 "SHOOT   Spacebar",
                 "SKIP    N  (advance level)",
-                "GOAL    Collect crystals, grab health, stay alive"
+                "GOAL    Collect crystals and health",
+                "        pickups. Stay alive."
         };
-        int maxLw = 0;
-        for (String line : lines) {
-            maxLw = Math.max(maxLw, g.getFontMetrics().stringWidth(line));
-        }
-        int linesY = titleY + 96;
+        g.setFont(fittedFont(g, lines[0], "Monospaced", Font.BOLD,
+                16, 9, Math.max(1, panelWidth - 48)));
+        int linesY = titleY + 108;
         for (int i = 0; i < lines.length; i++) {
             int lwLine = g.getFontMetrics().stringWidth(lines[i]);
             g.setColor(new Color(180, 190, 225));
-            g.drawString(lines[i], cx - maxLw / 2, linesY + i * 26);
+            g.drawString(lines[i], cx - lwLine / 2, linesY + i * 22);
         }
 
-        // Start Game button, centered a little below the controls.
-        int btnW = 220;
-        int btnH = 52;
-        startButton = new Rectangle(cx - btnW / 2, cy + 90, btnW, btnH);
+        int btnW = Math.min(220, Math.max(0, panelWidth - 48));
+        int btnH = 48;
+        int buttonY = Math.min(cy + 100, panelY + panelHeight - 88);
+        buttonY = Math.max(buttonY, linesY + (lines.length - 1) * 22 + 18);
+        startButton = new Rectangle(cx - btnW / 2, buttonY, btnW, btnH);
 
         drawActionButton(g, startButton, "START GAME", startButtonHovered);
 
-        // Hint under the button.
-        g.setFont(new Font("SansSerif", Font.PLAIN, 14));
         String hint = "or press ENTER";
+        g.setFont(fittedFont(g, hint, "SansSerif", Font.PLAIN, 14, 10,
+                Math.max(1, panelWidth - 48)));
         int hw = g.getFontMetrics().stringWidth(hint);
         g.setColor(new Color(150, 160, 200));
-        g.drawString(hint, cx - hw / 2, startButton.y + btnH + 24);
+        g.drawString(hint, cx - hw / 2, startButton.y + btnH + 22);
     }
 
     private static void drawActionButton(Graphics2D g, Rectangle bounds,
@@ -838,7 +934,8 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         g.setStroke(new BasicStroke(2f));
         g.drawRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 14, 14);
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 22));
+        g.setFont(fittedFont(g, label, "SansSerif", Font.BOLD, 22, 12,
+                Math.max(1, bounds.width - 24)));
         int textWidth = g.getFontMetrics().stringWidth(label);
         g.setColor(edge);
         g.drawString(label, bounds.x + (bounds.width - textWidth) / 2,
@@ -863,6 +960,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         chaseEnemies.clear();
         asteroids.clear();
         pickups.clear();
+        visualEffects.clear();
         bossBullets.clear();
         chaseRespawnQueue.clear();
         chaseTotalSpawned = 0;
@@ -891,27 +989,43 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
                 RenderingHints.VALUE_ANTIALIAS_ON);
         int cx = w / 2;
         int cy = h / 2;
-        String title = levelProgression.isVictory() ? "VICTORY!" : "GAME OVER";
-        g.setFont(new Font("SansSerif", Font.BOLD, 56));
-        int titleWidth = g.getFontMetrics().stringWidth(title);
-        g.setColor(levelProgression.isVictory()
-                ? new Color(190, 240, 255) : new Color(255, 110, 120));
-        g.drawString(title, cx - titleWidth / 2, cy - 70);
+        int panelWidth = Math.min(500, Math.max(0, w - 32));
+        int panelHeight = Math.min(300, Math.max(0, h - 24));
+        int panelX = cx - panelWidth / 2;
+        int panelY = cy - panelHeight / 2;
+        boolean victory = levelProgression.isVictory();
+        Color accent = victory
+                ? new Color(120, 220, 255) : new Color(255, 110, 120);
+        drawGlassPanel(g,
+                new Rectangle(panelX, panelY, panelWidth, panelHeight), accent);
 
-        g.setFont(new Font("SansSerif", Font.PLAIN, 22));
+        String title = levelProgression.isVictory() ? "VICTORY!" : "GAME OVER";
+        g.setFont(fittedFont(g, title, "SansSerif", Font.BOLD, 56, 32,
+                Math.max(1, panelWidth - 48)));
+        int titleWidth = g.getFontMetrics().stringWidth(title);
+        g.setColor(victory ? new Color(190, 240, 255)
+                : new Color(255, 140, 150));
+        g.drawString(title, cx - titleWidth / 2, panelY + 88);
+
         String finalScore = "Final Score: " + gameState.getScore();
+        g.setFont(fittedFont(g, finalScore, "SansSerif", Font.PLAIN, 22, 14,
+                Math.max(1, panelWidth - 48)));
         int scoreWidth = g.getFontMetrics().stringWidth(finalScore);
         g.setColor(new Color(220, 225, 250));
-        g.drawString(finalScore, cx - scoreWidth / 2, cy - 25);
+        g.drawString(finalScore, cx - scoreWidth / 2, panelY + 132);
 
-        restartButton = new Rectangle(cx - 110, cy + 20, 220, 52);
+        int buttonWidth = Math.min(220, Math.max(0, panelWidth - 48));
+        restartButton = new Rectangle(cx - buttonWidth / 2, panelY + 166,
+                buttonWidth, 48);
         drawActionButton(g, restartButton, "RESTART", restartButtonHovered);
 
-        g.setFont(new Font("SansSerif", Font.PLAIN, 14));
         String hint = "or press R";
+        g.setFont(fittedFont(g, hint, "SansSerif", Font.PLAIN, 14, 10,
+                Math.max(1, panelWidth - 48)));
         int hintWidth = g.getFontMetrics().stringWidth(hint);
         g.setColor(new Color(150, 160, 200));
-        g.drawString(hint, cx - hintWidth / 2, restartButton.y + restartButton.height + 24);
+        g.drawString(hint, cx - hintWidth / 2,
+                restartButton.y + restartButton.height + 22);
     }
 
     private void drawLevelTransition(Graphics2D g) {
@@ -922,15 +1036,14 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         int boxY = cy - 55;
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                 RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setColor(new Color(5, 1, 20, 220));
-        g.fillRoundRect(boxX, boxY, boxWidth, 110, 18, 18);
-        g.setColor(new Color(120, 220, 255));
-        g.setStroke(new BasicStroke(2f));
-        g.drawRoundRect(boxX, boxY, boxWidth, 110, 18, 18);
+        drawGlassPanel(g, new Rectangle(boxX, boxY, boxWidth, 110),
+                new Color(120, 220, 255));
 
-        g.setFont(new Font("SansSerif", Font.BOLD, 30));
         String title = "LEVEL " + levelProgression.getNextLevel();
+        g.setFont(fittedFont(g, title, "SansSerif", Font.BOLD, 30, 20,
+                Math.max(1, boxWidth - 48)));
         int titleWidth = g.getFontMetrics().stringWidth(title);
+        g.setColor(new Color(190, 240, 255));
         g.drawString(title, cx - titleWidth / 2, cy - 8);
 
         g.setFont(new Font("SansSerif", Font.PLAIN, 16));
