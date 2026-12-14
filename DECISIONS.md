@@ -56,6 +56,13 @@ Entries will be added throughout the development of the game.
 - To avoid spawning inside an asteroid or on top of the player, the spawner retries up to `MAX_SPAWN_ATTEMPTS` random positions and rejects any that overlap (using the same `Collision.overlaps` AABB test). If nothing is safe in a tick, no item spawns and the timer stays regular.
 - Randomness is injected via a seeded `Random`, and the player's position and asteroid list are passed in as plain arguments, so a test can assert exact spawn positions/types without a running game.
 
+### Step 4.1 - Title screen and HUD (health bar, score, level)
+
+- The title screen and HUD are pure presentation + a one-way start latch, so they live entirely in `GamePanel` (no new pure logic classes): nothing here has numeric rules worth unit-testing, which keeps the existing `GameState`/`Collision`/`PickupSpawner` separation intact.
+- A `started` boolean gates the whole game. Before it flips, the animation timer only advances the starfield twinkle and repaints, and `paintComponent` early-returns after drawing the title screen, so no sprites, bullets, spawns, collisions or HUD render until the player starts. Spawning still keys off `getWidth() > 0`, so the first tick after starting seeds enemies/asteroids/chase waves exactly as before.
+- Two ways to start: pressing **Enter** (`keyPressed`) or clicking the **Start Game** button (`mousePressed` hit-tests the button `Rectangle`). Space was deliberately NOT added as a start key because it is the shoot key. The button rectangle is recomputed each title frame so the clickable area always matches what is drawn; `mouseMoved` toggles a hover highlight.
+- The HUD is a thin translucent strip pinned to the top edge: score on the left, a bordered green-to-red health bar with the numeric `HP/100` value in the middle, and a static `LEVEL 1` on the right (progression is Step 5.1). The strip is short and semi-transparent so it stays readable over the starfield without covering the play area; all values are read-only from `GameState`.
+
 ## Asset Sources
 
 To be updated as artwork and other assets are added to the game.

@@ -1,6 +1,9 @@
 import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseListener;
+import java.awt.event.MouseMotionListener;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -16,7 +19,7 @@ import javax.swing.*;
  * @version April 10, 2026
  */
 
-class GamePanel extends JPanel implements KeyListener {
+class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotionListener {
     // A list that contains the sprites to be animated
     private final ArrayList<Sprite> sprites;
 
@@ -24,7 +27,7 @@ class GamePanel extends JPanel implements KeyListener {
     private Player player;
 
     // The player's weapon, owning the bullets and the firing cooldown
-    private final Weapon weapon;
+    private Weapon weapon;
 
     // The patrol enemies spawned near the top of the screen
     private final ArrayList<PatrolEnemy> enemies;
@@ -40,7 +43,7 @@ class GamePanel extends JPanel implements KeyListener {
     // The spawn timing and placement rules live in the pure PickupSpawner; the
     // health/score effects live in GameState. This list only holds the items.
     private final ArrayList<Pickup> pickups;
-    private final PickupSpawner pickupSpawner;
+    private PickupSpawner pickupSpawner;
 
     // Respawn bookkeeping for chase enemies.
     private static final int CHASE_RESPAWN_TICKS = 47; // ~3 seconds at 64ms/tick
@@ -48,6 +51,7 @@ class GamePanel extends JPanel implements KeyListener {
     private static final int CHASE_TOTAL_LIMIT = 6;
     private int chaseTotalSpawned = 0;
     private final java.util.LinkedList<Integer> chaseRespawnQueue = new java.util.LinkedList<>();
+    private boolean patrolWaveSpawned = false;
 
     // The player's health, score and game-over condition. All the numeric
     // health/scoring rules live inside this pure, unit-testable object;
@@ -56,14 +60,26 @@ class GamePanel extends JPanel implements KeyListener {
     // scoring logic can be tested with JUnit without any Swing/graphics setup.
     private final GameState gameState;
 
-    // Counts animation ticks since the player died, so the Game Over banner can
-    // be shown only briefly ("temporary") before the panel simply keeps the
-    // frozen scene on screen. Restarting the game is a later step, so nothing
-    // happens once the banner fades except that the screen stays still.
-    private int gameOverTicks = 0;
+    // Whether the temporary all-enemies-defeated win condition has been met.
+    private boolean victory = false;
 
-    // How many ticks (~seconds at 64ms) the Game Over banner stays visible.
-    private static final int GAME_OVER_BANNER_TICKS = 47;
+    // Timer is stopped as soon as either terminal state is reached.
+    private final Timer gameTimer;
+
+    // Title-screen phase. Gameplay is suppressed until the player starts the
+    // game, either by clicking the Start button or pressing Enter.
+    private boolean started = false;
+
+    // Bounds of the Start Game button, recomputed each frame the title screen
+    // is drawn so the clickable rectangle always matches what is painted.
+    private Rectangle startButton = new Rectangle();
+
+    // Bounds of the Restart button on either terminal screen.
+    private Rectangle restartButton = new Rectangle();
+
+    // True while the mouse hovers the Start button, used to highlight it.
+    private boolean startButtonHovered = false;
+    private boolean restartButtonHovered = false;
 
     // Positions and sizes of the stars in the background
     private final int[] starX;
@@ -86,6 +102,8 @@ class GamePanel extends JPanel implements KeyListener {
         gameState = new GameState();
         setFocusable(true);
         addKeyListener(this);
+        addMouseListener(this);
+        addMouseMotionListener(this);
         requestFocusInWindow();
         setBackground(color);
 
@@ -101,64 +119,66 @@ class GamePanel extends JPanel implements KeyListener {
         }
 
         // Sets a basic time that updates the player and repaints on a set interval
-        new Timer(64, e -> {
-            // Once the player's health hits 0, gameplay is frozen: no movement,
-            // no enemy updates, no collisions. We only keep advancing the banner
-            // counter and repainting so the Game Over message can be shown for a
-            // short time and the final scene stays on screen. Restarting is a
-            // later step, so nothing else resumes after the banner fades.
-            if (gameState.isGameOver()) {
-                if (gameOverTicks < Integer.MAX_VALUE) {
-                    gameOverTicks++;
-                }
-                repaint();
-                return;
-            }
-            if (player != null) {
-                player.update();
-                // Advance the weapon: move existing bullets and, while the
-                // spacebar is held and the cooldown has elapsed, spawn a new
-                // one from the centre of the ship's nose.
-                double muzzleX = player.getNoseCenterX() - Bullet.getWidth() / 2.0;
-                double muzzleY = player.getNoseTopY();
-                weapon.update(muzzleX, muzzleY);
-            }
-            // Spawn the patrol enemies once the frame width is known, then
-            // advance each enemy (movement, bullets, and timed firing).
-            if (enemies.isEmpty() && getWidth() > 0) {
-                spawnEnemies();
-            }
-            // Spawn the asteroid obstacles once the frame width is known. They
-            // are placed in the middle band of the screen so they never sit on
-            // the player's start position (bottom centre) or the enemy spawn
-            // points along the top.
-            if (asteroids.isEmpty() && getWidth() > 0) {
-                spawnAsteroids();
-            }
-            // Seed the first chase wave once the frame width is known.
-            if (chaseTotalSpawned == 0 && getWidth() > 0) {
-                spawnChaseEnemies();
-            }
-            // Process chase enemy respawns: decrement pending timers and bring
-            // back one enemy at a time when its 3-second wait has elapsed, as
-            // long as we are under both the on-screen cap and the total cap.
-            processChaseRespawns();
-            for (PatrolEnemy enemy : enemies) {
-                enemy.update(getWidth(), getHeight());
-            }
-            // Advance each chase enemy toward the player's current position.
-            if (player != null) {
-                for (ChaseEnemy enemy : chaseEnemies) {
-                    enemy.update(player.getX(), player.getY());
-                }
-            }
-            // Resolve collisions after everything has moved for this frame so
-            // the geometry being tested reflects the current tick.
-            handleCollisions();
-            // Try to place a new collectible on its own timer.
-            trySpawnPickups();
+        gameTimer = new Timer(64, e -> updateGame());
+        gameTimer.start();
+    }
+
+    private void updateGame() {
+        if (!started) {
+            // Title screen: keep the starfield twinkling by repainting, but do
+            // not advance any gameplay logic until the player starts.
             repaint();
-        }).start();
+            return;
+        }
+        if (isGameFinished()) {
+            gameTimer.stop();
+            return;
+        }
+        if (player != null) {
+            player.update();
+            // Advance the weapon: move existing bullets and, while the
+            // spacebar is held and the cooldown has elapsed, spawn a new one
+            // from the centre of the ship's nose.
+            double muzzleX = player.getNoseCenterX() - Bullet.getWidth() / 2.0;
+            double muzzleY = player.getNoseTopY();
+            weapon.update(muzzleX, muzzleY);
+        }
+        // Spawn the patrol enemies once the frame width is known, then advance
+        // each enemy (movement, bullets, and timed firing).
+        if (!patrolWaveSpawned && getWidth() > 0) {
+            spawnEnemies();
+        }
+        // Spawn asteroid obstacles once the frame width is known.
+        if (asteroids.isEmpty() && getWidth() > 0) {
+            spawnAsteroids();
+        }
+        // Seed the first chase wave once the frame width is known.
+        if (chaseTotalSpawned == 0 && getWidth() > 0) {
+            spawnChaseEnemies();
+        }
+        // Process chase enemy respawns: decrement pending timers and bring back
+        // enemies when their delay has elapsed, respecting both spawn caps.
+        processChaseRespawns();
+        for (PatrolEnemy enemy : enemies) {
+            enemy.update(getWidth(), getHeight());
+        }
+        if (player != null) {
+            for (ChaseEnemy enemy : chaseEnemies) {
+                enemy.update(player.getX(), player.getY());
+            }
+        }
+        handleCollisions();
+        if (gameState.isGameOver()) {
+            gameTimer.stop();
+            repaint();
+            return;
+        }
+        trySpawnPickups();
+        if (areAllEnemiesDefeated()) {
+            victory = true;
+            gameTimer.stop();
+        }
+        repaint();
     }
 
     // Runs all collision checks for the current frame and applies their
@@ -291,6 +311,25 @@ class GamePanel extends JPanel implements KeyListener {
         return gameState.isGameOver();
     }
 
+    /**
+     * @return true once all enemies and their remaining respawns are defeated
+     */
+    public boolean isVictory() {
+        return victory;
+    }
+
+    private boolean isGameFinished() {
+        return gameState.isGameOver() || victory;
+    }
+
+    private boolean areAllEnemiesDefeated() {
+        return patrolWaveSpawned
+                && enemies.isEmpty()
+                && chaseEnemies.isEmpty()
+                && chaseRespawnQueue.isEmpty()
+                && chaseTotalSpawned >= CHASE_TOTAL_LIMIT;
+    }
+
     // Spawns three enemy spaceships evenly spaced across the top of the screen.
     // Each gets a staggered firing phase so they do not all shoot in unison.
     // The enemies are also registered as sprites so the existing draw loop
@@ -298,6 +337,7 @@ class GamePanel extends JPanel implements KeyListener {
     private void spawnEnemies() {
         int w = getWidth();
         int topY = 40;
+        patrolWaveSpawned = true;
         for (int i = 0; i < 3; i++) {
             double enemyX = w * (i + 1) / 4.0 - PatrolEnemy.getShipWidth() / 2.0;
             // Stagger the shots by a third of the interval per enemy.
@@ -363,7 +403,9 @@ class GamePanel extends JPanel implements KeyListener {
     // Records that one chase enemy has just been removed and should return
     // after the respawn delay (queued as a countdown in ticks).
     private void scheduleChaseRespawn() {
-        chaseRespawnQueue.add(CHASE_RESPAWN_TICKS);
+        if (chaseTotalSpawned + chaseRespawnQueue.size() < CHASE_TOTAL_LIMIT) {
+            chaseRespawnQueue.add(CHASE_RESPAWN_TICKS);
+        }
     }
 
     // Advances every pending respawn countdown by one tick and, whenever a
@@ -416,6 +458,18 @@ class GamePanel extends JPanel implements KeyListener {
         }
         twinkleStep = (twinkleStep + 1) % 106;
 
+        // Until the player starts, paint only the animated starfield and the
+        // title screen; no sprites, bullets or HUD are drawn yet.
+        if (!started) {
+            drawTitleScreen((Graphics2D) g);
+            return;
+        }
+
+        if (isGameFinished()) {
+            drawEndScreen((Graphics2D) g);
+            return;
+        }
+
         // Loop through sprites and call draw on each
         for (Sprite s : sprites) {
             s.draw((Graphics2D) g, s.getX(), s.getY(), getWidth(), getHeight());
@@ -436,73 +490,252 @@ class GamePanel extends JPanel implements KeyListener {
             }
         }
 
-        // Draw the heads-up display (health + score) and, if the player has
-        // died, the temporary Game Over banner. These are pure rendering: they
-        // only READ the values owned by GameState and never mutate game logic.
+        // Draw the heads-up display. This is read-only presentation.
         drawHud(g2d);
-        if (gameState.isGameOver() && gameOverTicks <= GAME_OVER_BANNER_TICKS) {
-            drawGameOver(g2d);
-        }
     }
 
-    // Draws the current health and score in the top-left corner so the
-    // mechanics can be verified while playing. This is read-only presentation;
-    // the numbers themselves come from the testable GameState object.
+    // Draws the heads-up display across a thin, semi-transparent strip pinned
+    // to the very top of the screen: the current score on the left, a health
+    // bar with its numerical value in the middle, and the level on the right.
+    // The translucent background keeps the readouts legible over the starfield
+    // without hiding gameplay, and the strip is short so the action below it
+    // stays clear. This is read-only presentation; every number comes from the
+    // testable GameState object.
     private void drawHud(Graphics2D g) {
+        int w = getWidth();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                 RenderingHints.VALUE_ANTIALIAS_ON);
+
+        final int barH = 40;
+        // Translucent backing strip so text is readable but gameplay shows
+        // faintly through it.
+        g.setColor(new Color(5, 1, 20, 170));
+        g.fillRect(0, 0, w, barH);
+        // A single cyan hairline under the strip ties it to the space theme.
+        g.setColor(new Color(120, 220, 255, 160));
+        g.fillRect(0, barH - 1, w, 1);
+
+        int pad = 12;
+        int baseline = 16;
+
+        // Score, on the left in calm cyan.
         g.setFont(new Font("Monospaced", Font.BOLD, 16));
-
-        // Score, drawn in a calm cyan on the left.
         g.setColor(new Color(120, 220, 255));
-        g.drawString("Score: " + gameState.getScore(), 12, 22);
+        String scoreText = "SCORE " + gameState.getScore();
+        g.drawString(scoreText, pad, baseline + 8);
 
-        // Health, tinted from green to red as it drops, on the right side.
+        // Health bar in the middle: label + bordered track + green-to-red fill
+        // + the numerical value.
         int health = gameState.getHealth();
-        int ratio = health * 255 / GameState.MAX_HEALTH;
+        int hx = pad + g.getFontMetrics().stringWidth("SCORE 00000") + 18;
+        int trackW = 180;
+        int trackH = 16;
+        int trackY = (barH - trackH) / 2;
+
+        g.setFont(new Font("Monospaced", Font.BOLD, 14));
+        g.setColor(new Color(200, 210, 240));
+        g.drawString("HP", hx, baseline + 9);
+        int barX = hx + g.getFontMetrics().stringWidth("HP") + 8;
+
+        // Empty track with a thin border.
+        g.setColor(new Color(40, 44, 66));
+        g.fillRect(barX, trackY, trackW, trackH);
+        g.setColor(new Color(120, 130, 170));
+        g.drawRect(barX, trackY, trackW, trackH);
+
+        // Filled portion, tinted green (full) to red (empty).
+        double frac = (double) health / GameState.MAX_HEALTH;
+        int fillW = (int) Math.round(frac * trackW);
+        int ratio = (int) Math.round(frac * 255);
         g.setColor(new Color(255 - ratio, ratio, 80));
-        g.drawString("Health: " + health, 12, 44);
+        g.fillRect(barX, trackY, fillW, trackH);
+
+        // Numerical health value just after the bar.
+        g.setColor(new Color(230, 235, 255));
+        g.drawString(health + "/" + GameState.MAX_HEALTH,
+                barX + trackW + 10, baseline + 9);
+
+        // Level, right-aligned in the strip. Static for now; level progression
+        // is a later step.
+        g.setFont(new Font("Monospaced", Font.BOLD, 16));
+        String levelText = "LEVEL 1";
+        int lw = g.getFontMetrics().stringWidth(levelText);
+        g.setColor(new Color(120, 220, 255));
+        g.drawString(levelText, w - pad - lw, baseline + 8);
     }
 
-    // Draws a centered, semi-transparent "Game Over" banner over the frozen
-    // scene. It is only shown for a limited number of ticks (see the caller),
-    // so it behaves as a temporary message. The final game-over screen and the
-    // restart flow are intentionally left for later steps.
-    private void drawGameOver(Graphics2D g) {
+    // Draws the title screen shown before the player starts: the game name, a
+    // short goal statement, the control scheme, and a Start Game button. It
+    // reuses the twinkling starfield painted by the caller and keeps to the
+    // same cyan/dark space palette. It also records the button's bounds (so a
+    // click can hit-test it) and highlights it while hovered.
+    private void drawTitleScreen(Graphics2D g) {
         int w = getWidth();
         int h = getHeight();
-
-        // Fade the banner in/out over its display window.
-        double progress = (double) gameOverTicks / GAME_OVER_BANNER_TICKS;
-        double alpha = progress < 0.5 ? progress * 2.0 : (1.0 - progress) * 2.0;
-        int a = (int) Math.round(Math.max(0.0, Math.min(1.0, alpha)) * 255);
-
+        if (w <= 0 || h <= 0) {
+            return;
+        }
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                 RenderingHints.VALUE_ANTIALIAS_ON);
 
-        // Dim the whole play area behind the text.
-        g.setColor(new Color(0, 0, 0, Math.max(0, Math.min(160, a))));
-        g.fillRect(0, 0, w, h);
+        int cx = w / 2;
+        int cy = h / 2;
 
-        // "GAME OVER" heading, centered horizontally.
-        g.setFont(new Font("SansSerif", Font.BOLD, 48));
-        g.setColor(new Color(255, 90, 90, a));
-        String over = "GAME OVER";
-        int ow = g.getFontMetrics().stringWidth(over);
-        g.drawString(over, (w - ow) / 2, h / 2 - 10);
+        // Title, with a soft cyan glow to match the space theme.
+        g.setFont(new Font("SansSerif", Font.BOLD, 64));
+        String title = "STARFALL";
+        int tw = g.getFontMetrics().stringWidth(title);
+        int titleY = cy - 150;
+        g.setColor(new Color(120, 220, 255, 90));
+        g.drawString(title, cx - tw / 2 - 2, titleY + 2);
+        g.setColor(new Color(120, 220, 255, 60));
+        g.drawString(title, cx - tw / 2 + 2, titleY - 2);
+        g.setColor(new Color(190, 240, 255));
+        g.drawString(title, cx - tw / 2, titleY);
 
-        // Final score line under the heading.
-        g.setFont(new Font("SansSerif", Font.PLAIN, 20));
+        // Goal statement.
+        g.setFont(new Font("SansSerif", Font.PLAIN, 18));
+        String goal = "Survive the asteroid field and destroy the enemy fleet.";
+        int gw = g.getFontMetrics().stringWidth(goal);
+        g.setColor(new Color(220, 225, 250));
+        g.drawString(goal, cx - gw / 2, titleY + 48);
+
+        // Controls block, centered on the widest line.
+        g.setFont(new Font("Monospaced", Font.BOLD, 16));
+        String[] lines = {
+                "MOVE    W A S D  or  Arrow Keys",
+                "SHOOT   Spacebar",
+                "GOAL    Collect crystals, grab health, stay alive"
+        };
+        int maxLw = 0;
+        for (String line : lines) {
+            maxLw = Math.max(maxLw, g.getFontMetrics().stringWidth(line));
+        }
+        int linesY = titleY + 96;
+        for (int i = 0; i < lines.length; i++) {
+            int lwLine = g.getFontMetrics().stringWidth(lines[i]);
+            g.setColor(new Color(180, 190, 225));
+            g.drawString(lines[i], cx - maxLw / 2, linesY + i * 26);
+        }
+
+        // Start Game button, centered a little below the controls.
+        int btnW = 220;
+        int btnH = 52;
+        startButton = new Rectangle(cx - btnW / 2, cy + 90, btnW, btnH);
+
+        drawActionButton(g, startButton, "START GAME", startButtonHovered);
+
+        // Hint under the button.
+        g.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        String hint = "or press ENTER";
+        int hw = g.getFontMetrics().stringWidth(hint);
+        g.setColor(new Color(150, 160, 200));
+        g.drawString(hint, cx - hw / 2, startButton.y + btnH + 24);
+    }
+
+    private static void drawActionButton(Graphics2D g, Rectangle bounds,
+            String label, boolean hovered) {
+        Color face = hovered
+                ? new Color(120, 220, 255, 70) : new Color(20, 28, 60, 200);
+        Color edge = hovered
+                ? new Color(200, 245, 255) : new Color(120, 220, 255);
+        g.setColor(face);
+        g.fillRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 14, 14);
+        g.setColor(edge);
+        g.setStroke(new BasicStroke(2f));
+        g.drawRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 14, 14);
+
+        g.setFont(new Font("SansSerif", Font.BOLD, 22));
+        int textWidth = g.getFontMetrics().stringWidth(label);
+        g.setColor(edge);
+        g.drawString(label, bounds.x + (bounds.width - textWidth) / 2,
+                bounds.y + (bounds.height + g.getFontMetrics().getAscent()) / 2 - 2);
+    }
+
+    // Leaves the title screen and begins gameplay. Called when the player
+    // clicks the Start button or presses Enter. Enemy/asteroid/pickup spawning
+    // happens on the next timer tick now that the started flag is set.
+    private void startGame() {
+        started = true;
+        startButtonHovered = false;
+        restartButtonHovered = false;
+        requestFocusInWindow();
+        repaint();
+    }
+
+    // Resets all run-specific state while keeping the panel and starfield.
+    private void restartGame() {
+        sprites.clear();
+        enemies.clear();
+        chaseEnemies.clear();
+        asteroids.clear();
+        pickups.clear();
+        chaseRespawnQueue.clear();
+        chaseTotalSpawned = 0;
+        patrolWaveSpawned = false;
+        victory = false;
+        gameState.reset();
+        weapon = new Weapon();
+        pickupSpawner = new PickupSpawner();
+        player = null;
+        setPlayer(new Player());
+        started = true;
+        startButtonHovered = false;
+        restartButtonHovered = false;
+        requestFocusInWindow();
+        gameTimer.start();
+        repaint();
+    }
+
+    // Draws a title-screen-style result page over the starfield.
+    private void drawEndScreen(Graphics2D g) {
+        int w = getWidth();
+        int h = getHeight();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                RenderingHints.VALUE_ANTIALIAS_ON);
+        int cx = w / 2;
+        int cy = h / 2;
+        String title = victory ? "VICTORY!" : "GAME OVER";
+        g.setFont(new Font("SansSerif", Font.BOLD, 56));
+        int titleWidth = g.getFontMetrics().stringWidth(title);
+        g.setColor(victory ? new Color(190, 240, 255) : new Color(255, 110, 120));
+        g.drawString(title, cx - titleWidth / 2, cy - 70);
+
+        g.setFont(new Font("SansSerif", Font.PLAIN, 22));
         String finalScore = "Final Score: " + gameState.getScore();
-        int fw = g.getFontMetrics().stringWidth(finalScore);
-        g.setColor(new Color(220, 220, 255, a));
-        g.drawString(finalScore, (w - fw) / 2, h / 2 + 24);
+        int scoreWidth = g.getFontMetrics().stringWidth(finalScore);
+        g.setColor(new Color(220, 225, 250));
+        g.drawString(finalScore, cx - scoreWidth / 2, cy - 25);
+
+        restartButton = new Rectangle(cx - 110, cy + 20, 220, 52);
+        drawActionButton(g, restartButton, "RESTART", restartButtonHovered);
+
+        g.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        String hint = "or press R";
+        int hintWidth = g.getFontMetrics().stringWidth(hint);
+        g.setColor(new Color(150, 160, 200));
+        g.drawString(hint, cx - hintWidth / 2, restartButton.y + restartButton.height + 24);
     }
 
     // --- Keyboard input: movement is continuous while a key is held down ---
 
     @Override
     public void keyPressed(KeyEvent e) {
+        if (isGameFinished()) {
+            if (e.getKeyCode() == KeyEvent.VK_R) {
+                restartGame();
+            }
+            return;
+        }
+        // While on the title screen, Enter (or Return) starts the game and no
+        // other key is processed. This keeps input from reaching the player
+        // before gameplay begins.
+        if (!started) {
+            if (e.getKeyCode() == KeyEvent.VK_ENTER) {
+                startGame();
+            }
+            return;
+        }
         if (player == null) {
             return;
         }
@@ -533,7 +766,7 @@ class GamePanel extends JPanel implements KeyListener {
 
     @Override
     public void keyReleased(KeyEvent e) {
-        if (player == null) {
+        if (!started || isGameFinished() || player == null) {
             return;
         }
         switch (e.getKeyCode()) {
@@ -564,6 +797,73 @@ class GamePanel extends JPanel implements KeyListener {
     @Override
     public void keyTyped(KeyEvent e) {
         // Not used for movement
+    }
+
+    // --- Mouse input: handles the title-screen Start and result-screen Restart buttons ---
+
+    @Override
+    public void mousePressed(MouseEvent e) {
+        if (isGameFinished() && restartButton.contains(e.getPoint())) {
+            restartGame();
+            return;
+        }
+        // On the title screen, a click inside the Start button begins gameplay.
+        if (!started && startButton.contains(e.getPoint())) {
+            startGame();
+        }
+    }
+
+    @Override
+    public void mouseMoved(MouseEvent e) {
+        if (isGameFinished()) {
+            boolean over = restartButton.contains(e.getPoint());
+            if (over != restartButtonHovered) {
+                restartButtonHovered = over;
+                repaint();
+            }
+            return;
+        }
+        // Highlight the Start button while the cursor is over it.
+        if (!started) {
+            boolean over = startButton.contains(e.getPoint());
+            if (over != startButtonHovered) {
+                startButtonHovered = over;
+                repaint();
+            }
+        }
+    }
+
+    @Override
+    public void mouseClicked(MouseEvent e) {
+        // Handled in mousePressed.
+    }
+
+    @Override
+    public void mouseDragged(MouseEvent e) {
+        // Not used.
+    }
+
+    @Override
+    public void mouseEntered(MouseEvent e) {
+        // Not used.
+    }
+
+    @Override
+    public void mouseExited(MouseEvent e) {
+        // Clear the hover highlight when the cursor leaves the panel.
+        if (!started && startButtonHovered) {
+            startButtonHovered = false;
+            repaint();
+        }
+        if (restartButtonHovered) {
+            restartButtonHovered = false;
+            repaint();
+        }
+    }
+
+    @Override
+    public void mouseReleased(MouseEvent e) {
+        // Not used.
     }
 
 }

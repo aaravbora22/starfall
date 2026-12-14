@@ -68,6 +68,14 @@ public final class GameState {
         this.score = 0;
     }
 
+    /**
+     * Restores the initial health and score for a new game.
+     */
+    public void reset() {
+        this.health = MAX_HEALTH;
+        this.score = 0;
+    }
+
     // --- Mutations: report a game event, let the state apply the rules ---
 
     /**
