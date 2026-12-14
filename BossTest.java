@@ -82,4 +82,17 @@ class BossTest {
         nearEdge.update(300);
         assertEquals(300 - Boss.getBossWidth() - 4, nearEdge.getX(), 0.001);
     }
+
+    @Test
+    void bossMovementSpeedIncreasesInPhaseThree() {
+        Boss boss = new Boss(50, 90);
+
+        assertEquals(Boss.getSpeed(), boss.getCurrentSpeed(), 0.001);
+        for (int i = 0; i < 21; i++) {
+            boss.takeBulletHit();
+        }
+
+        assertEquals(Boss.Phase.PHASE_3, boss.getPhase());
+        assertEquals(Boss.getSpeed() * 1.5, boss.getCurrentSpeed(), 0.001);
+    }
 }

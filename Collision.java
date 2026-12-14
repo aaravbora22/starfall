@@ -177,20 +177,30 @@ public final class Collision {
     public static int countEnemyBulletsVsPlayer(
             List<PatrolEnemy> enemies, Player player) {
         int hits = 0;
+        for (PatrolEnemy e : enemies) {
+            hits += countBulletsVsPlayer(e.getBullets(), player);
+        }
+        return hits;
+    }
+
+    /**
+     * Counts hits from a separate projectile list, such as boss bullets.
+     * Every bullet that hits is removed and each hit counts as one player hit.
+     */
+    public static int countBulletsVsPlayer(List<EnemyBullet> bullets, Player player) {
+        int hits = 0;
         double px = player.getX();
         double py = player.getY();
         int pw = Player.getShipWidth();
         int ph = Player.getShipHeight();
 
-        for (PatrolEnemy e : enemies) {
-            Iterator<EnemyBullet> it = e.getBullets().iterator();
-            while (it.hasNext()) {
-                EnemyBullet b = it.next();
-                if (overlaps(b.getX(), b.getY(), EnemyBullet.getWidth(),
-                        EnemyBullet.getHeight(), px, py, pw, ph)) {
-                    it.remove();
-                    hits++;
-                }
+        Iterator<EnemyBullet> it = bullets.iterator();
+        while (it.hasNext()) {
+            EnemyBullet b = it.next();
+            if (overlaps(b.getX(), b.getY(), EnemyBullet.getWidth(),
+                    EnemyBullet.getHeight(), px, py, pw, ph)) {
+                it.remove();
+                hits++;
             }
         }
         return hits;
@@ -360,16 +370,21 @@ public final class Collision {
     public static void resolveEnemyBulletsVsAsteroids(
             List<PatrolEnemy> patrolEnemies, List<Asteroid> asteroids) {
         for (PatrolEnemy e : patrolEnemies) {
-            Iterator<EnemyBullet> it = e.getBullets().iterator();
-            while (it.hasNext()) {
-                EnemyBullet b = it.next();
-                for (Asteroid a : asteroids) {
-                    if (overlaps(b.getX(), b.getY(), EnemyBullet.getWidth(),
-                            EnemyBullet.getHeight(), a.getX(), a.getY(),
-                            a.getWidth(), a.getHeight())) {
-                        it.remove();
-                        break;
-                    }
+            resolveBulletsVsAsteroids(e.getBullets(), asteroids);
+        }
+    }
+
+    public static void resolveBulletsVsAsteroids(
+            List<EnemyBullet> bullets, List<Asteroid> asteroids) {
+        Iterator<EnemyBullet> it = bullets.iterator();
+        while (it.hasNext()) {
+            EnemyBullet b = it.next();
+            for (Asteroid a : asteroids) {
+                if (overlaps(b.getX(), b.getY(), EnemyBullet.getWidth(),
+                        EnemyBullet.getHeight(), a.getX(), a.getY(),
+                        a.getWidth(), a.getHeight())) {
+                    it.remove();
+                    break;
                 }
             }
         }

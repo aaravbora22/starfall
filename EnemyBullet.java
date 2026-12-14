@@ -2,9 +2,9 @@ import java.awt.*;
 
 /**
  * EnemyBullet class
- * A single plasma projectile fired by an enemy. It travels straight downward,
- * the mirror image of the player's upward-travelling {@link Bullet}. The
- * vertical movement logic is kept free of any rendering so it can be
+ * A single plasma projectile fired by an enemy. Patrol bullets travel straight
+ * downward; boss bullets can travel in a normalized aimed direction. The
+ * movement logic is kept free of any rendering so it can be
  * unit-tested with JUnit: a test can create a bullet, call {@link #step()}
  * a number of times, and assert on its position or on
  * {@link #isOffScreen(int)} without ever touching a Graphics context.
@@ -22,12 +22,14 @@ public class EnemyBullet {
     private static final int WIDTH = 10;
     private static final int HEIGHT = 10;
 
-    // Pixels the bullet travels downward each tick (slower than player bullets)
+    // Pixels the bullet travels each tick (slower than player bullets)
     private static final double SPEED = 4.0;
 
     // Position of the bullet (top-left corner of its bounding box)
     private double x;
     private double y;
+    private final double velocityX;
+    private final double velocityY;
 
     /**
      * Creates an enemy bullet whose top-left corner starts at the given
@@ -37,30 +39,59 @@ public class EnemyBullet {
      * @param startY the initial y position (top edge of the orb)
      */
     public EnemyBullet(double startX, double startY) {
+        this(startX, startY, 0, SPEED);
+    }
+
+    /**
+     * Creates a bullet moving in the supplied direction at the standard speed.
+     * Direction values are normalized so diagonal bullets do not travel faster.
+     *
+     * @param startX initial left edge
+     * @param startY initial top edge
+     * @param directionX horizontal direction component
+     * @param directionY vertical direction component
+     */
+    public EnemyBullet(double startX, double startY,
+            double directionX, double directionY) {
         this.x = startX;
         this.y = startY;
+        double magnitude = Math.hypot(directionX, directionY);
+        if (magnitude == 0) {
+            this.velocityX = 0;
+            this.velocityY = SPEED;
+        } else {
+            this.velocityX = directionX / magnitude * SPEED;
+            this.velocityY = directionY / magnitude * SPEED;
+        }
     }
 
     // --- Pure movement logic (no rendering, fully testable) ---
 
     /**
-     * Moves the bullet one tick straight downward. Calling this repeatedly
-     * simulates the bullet falling toward the bottom of the screen.
+     * Moves the bullet one tick along its configured direction.
      */
     public void step() {
-        this.y += SPEED;
+        this.x += velocityX;
+        this.y += velocityY;
     }
 
     /**
-     * Reports whether the bullet has completely left the screen through the
-     * bottom edge, in which case it can be safely discarded. The bullet only
-     * travels vertically, so only the bottom edge ever needs to be checked.
+     * Reports whether this default downward-moving bullet has left the screen
+     * through the bottom edge.
      *
      * @param screenHeight the height of the playable area (the screen)
      * @return true if the whole orb is below the bottom of the screen
      */
     public boolean isOffScreen(int screenHeight) {
         return y >= screenHeight;
+    }
+
+    /**
+     * Checks all four edges for bullets that can travel in any direction.
+     */
+    public boolean isOffScreen(int screenWidth, int screenHeight) {
+        return x + WIDTH < 0 || x >= screenWidth
+                || y + HEIGHT < 0 || y >= screenHeight;
     }
 
     // --- Static configuration accessors, handy for tests ---

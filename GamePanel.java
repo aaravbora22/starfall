@@ -5,6 +5,7 @@ import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionListener;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 import javax.swing.*;
@@ -37,6 +38,8 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
 
     // The final-level boss, which replaces the regular enemy waves on Level 3.
     private Boss boss;
+    private BossAttackController bossAttackController;
+    private final ArrayList<EnemyBullet> bossBullets;
 
     // The stationary asteroids that act as obstacles. The player cannot fly
     // through them and any bullet (player or enemy) is absorbed on contact.
@@ -97,6 +100,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         weapon = new Weapon();
         enemies = new ArrayList<>();
         chaseEnemies = new ArrayList<>();
+        bossBullets = new ArrayList<>();
         asteroids = new ArrayList<>();
         pickups = new ArrayList<>();
         pickupSpawner = new PickupSpawner();
@@ -181,8 +185,16 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         }
         if (boss != null) {
             boss.update(getWidth());
+            advanceBossBullets();
+            updateBossAttacks();
         }
         handleCollisions();
+        if (levelProgression.getCurrentLevel() == LevelProgression.MAX_LEVEL
+                && boss != null && boss.isDefeated()) {
+            completeCurrentLevel(false);
+            repaint();
+            return;
+        }
         if (gameState.isGameOver()) {
             gameTimer.stop();
             repaint();
@@ -212,11 +224,16 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             gameState.addEnemyKill();
         }
 
+        if (boss != null && Collision.resolvePlayerBulletsVsBoss(weapon, boss)) {
+            gameState.addBossKill();
+        }
+
         if (player != null) {
             // 2. Enemy bullets vs player. Each bullet that connects costs the
             //    player one bullet-worth of health (and the bullet is consumed
             //    by the counter), so we apply the damage once per hit.
             int bulletHits = Collision.countEnemyBulletsVsPlayer(enemies, player);
+            bulletHits += Collision.countBulletsVsPlayer(bossBullets, player);
             for (int i = 0; i < bulletHits; i++) {
                 gameState.applyBulletHit();
             }
@@ -242,11 +259,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             chaseEnemies.remove(dead);
             sprites.remove(dead);
             gameState.addChaseEnemyKill();
-            scheduleChaseRespawn();
-        }
-
-        if (boss != null && Collision.resolvePlayerBulletsVsBoss(weapon, boss)) {
-            gameState.addBossKill();
+            if (levelProgression.getCurrentLevel() != LevelProgression.MAX_LEVEL) {
+                scheduleChaseRespawn();
+            }
         }
 
         if (player != null) {
@@ -259,7 +274,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
                 chaseEnemies.remove(ram);
                 sprites.remove(ram);
                 gameState.applyShipCollision();
-                scheduleChaseRespawn();
+                if (levelProgression.getCurrentLevel() != LevelProgression.MAX_LEVEL) {
+                    scheduleChaseRespawn();
+                }
             }
         }
 
@@ -268,6 +285,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         //    in the pure Collision class; these calls only cull the bullets.
         Collision.resolvePlayerBulletsVsAsteroids(weapon, asteroids);
         Collision.resolveEnemyBulletsVsAsteroids(enemies, asteroids);
+        Collision.resolveBulletsVsAsteroids(bossBullets, asteroids);
 
         if (player != null) {
             // 7. Pickups vs player. Each item the ship overlaps is collected:
@@ -418,6 +436,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
 
     private void spawnBoss() {
         boss = new Boss((getWidth() - Boss.getBossWidth()) / 2.0, 90);
+        bossAttackController = new BossAttackController();
         sprites.add(boss);
     }
 
@@ -435,17 +454,66 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         if (chaseTotalSpawned >= levelProgression.getChaseEnemyLimit()) {
             return;
         }
-        int topY = 80;
+        ChaseEnemy enemy = createChaseEnemy(80);
+        if (enemy == null) {
+            return;
+        }
+        chaseEnemies.add(enemy);
+        sprites.add(enemy);
+        chaseTotalSpawned++;
+    }
+
+    private ChaseEnemy createChaseEnemy(int topY) {
+        int w = getWidth();
+        if (w <= 0) {
+            return null;
+        }
         double playerX = (player != null) ? player.getX() : w / 2.0;
         // Place the enemy on whichever half of the screen is farthest from the
         // player's current horizontal position.
         double center = (playerX < w / 2.0) ? w * 0.75 : w * 0.25;
-        ChaseEnemy enemy = new ChaseEnemy(
+        return new ChaseEnemy(
                 center - ChaseEnemy.getShipWidth() / 2.0, topY,
                 levelProgression.getChaseEnemySpeed());
+    }
+
+    private void spawnBossSummonedChaser() {
+        if (chaseEnemies.size() >= BossAttackController.MAX_SUMMONED_ENEMIES) {
+            return;
+        }
+        ChaseEnemy enemy = createChaseEnemy(220);
+        if (enemy == null) {
+            return;
+        }
         chaseEnemies.add(enemy);
         sprites.add(enemy);
-        chaseTotalSpawned++;
+    }
+
+    private void advanceBossBullets() {
+        Iterator<EnemyBullet> iterator = bossBullets.iterator();
+        while (iterator.hasNext()) {
+            EnemyBullet bullet = iterator.next();
+            bullet.step();
+            if (bullet.isOffScreen(getWidth(), getHeight())) {
+                iterator.remove();
+            }
+        }
+    }
+
+    private void updateBossAttacks() {
+        if (bossAttackController == null || boss == null || player == null
+                || boss.isDefeated()) {
+            return;
+        }
+        BossAttackController.Update attack = bossAttackController.update(
+                boss,
+                player.getX() + Player.getShipWidth() / 2.0,
+                player.getY() + Player.getShipHeight() / 2.0,
+                chaseEnemies.size());
+        bossBullets.addAll(attack.getBullets());
+        if (attack.shouldSummonChaser()) {
+            spawnBossSummonedChaser();
+        }
     }
 
     // Records that one chase enemy has just been removed and should return
@@ -486,10 +554,12 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         chaseEnemies.clear();
         asteroids.clear();
         pickups.clear();
+        bossBullets.clear();
         chaseRespawnQueue.clear();
         chaseTotalSpawned = 0;
         patrolWaveSpawned = false;
         boss = null;
+        bossAttackController = null;
         weapon = new Weapon();
         pickupSpawner = new PickupSpawner();
         player = new Player();
@@ -575,6 +645,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             for (EnemyBullet b : enemy.getBullets()) {
                 b.draw(g2d);
             }
+        }
+        for (EnemyBullet bullet : bossBullets) {
+            bullet.draw(g2d);
         }
 
         // Draw the heads-up display. This is read-only presentation.
@@ -785,10 +858,12 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         chaseEnemies.clear();
         asteroids.clear();
         pickups.clear();
+        bossBullets.clear();
         chaseRespawnQueue.clear();
         chaseTotalSpawned = 0;
         patrolWaveSpawned = false;
         boss = null;
+        bossAttackController = null;
         levelProgression.reset();
         gameState.reset();
         weapon = new Weapon();

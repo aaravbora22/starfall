@@ -50,7 +50,7 @@ public class Boss implements Sprite {
             x = maxX;
             direction = -1;
         }
-        x += direction * speed;
+        x += direction * getCurrentSpeed();
         if (x <= 0) {
             x = 0;
             direction = 1;
@@ -89,6 +89,10 @@ public class Boss implements Sprite {
 
     public boolean isDefeated() {
         return health == 0;
+    }
+
+    public double getCurrentSpeed() {
+        return getPhase() == Phase.PHASE_3 ? speed * 1.5 : speed;
     }
 
     public static int getBossWidth() {
