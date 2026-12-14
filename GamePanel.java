@@ -47,8 +47,6 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
 
     // Respawn bookkeeping for chase enemies.
     private static final int CHASE_RESPAWN_TICKS = 47; // ~3 seconds at 64ms/tick
-    private static final int CHASE_MAX_ON_SCREEN = 2;
-    private static final int CHASE_TOTAL_LIMIT = 6;
     private int chaseTotalSpawned = 0;
     private final java.util.LinkedList<Integer> chaseRespawnQueue = new java.util.LinkedList<>();
     private boolean patrolWaveSpawned = false;
@@ -60,8 +58,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
     // scoring logic can be tested with JUnit without any Swing/graphics setup.
     private final GameState gameState;
 
-    // Whether the temporary all-enemies-defeated win condition has been met.
-    private boolean victory = false;
+    private final LevelProgression levelProgression = new LevelProgression();
 
     // Timer is stopped as soon as either terminal state is reached.
     private final Timer gameTimer;
@@ -134,6 +131,11 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             gameTimer.stop();
             return;
         }
+        if (levelProgression.isTransitioning()
+                && !levelProgression.tickTransition()) {
+            repaint();
+            return;
+        }
         if (player != null) {
             player.update();
             // Advance the weapon: move existing bullets and, while the
@@ -152,8 +154,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         if (asteroids.isEmpty() && getWidth() > 0) {
             spawnAsteroids();
         }
-        // Seed the first chase wave once the frame width is known.
-        if (chaseTotalSpawned == 0 && getWidth() > 0) {
+        // Seed the chase wave for this level once the frame width is known.
+        if (levelProgression.getInitialChaseEnemyCount() > 0
+                && chaseTotalSpawned == 0 && getWidth() > 0) {
             spawnChaseEnemies();
         }
         // Process chase enemy respawns: decrement pending timers and bring back
@@ -175,8 +178,11 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         }
         trySpawnPickups();
         if (areAllEnemiesDefeated()) {
-            victory = true;
-            gameTimer.stop();
+            LevelProgression.Completion completion = levelProgression.completeLevel();
+            clearLevelEntities();
+            if (completion == LevelProgression.Completion.VICTORY) {
+                gameTimer.stop();
+            }
         }
         repaint();
     }
@@ -315,31 +321,41 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
      * @return true once all enemies and their remaining respawns are defeated
      */
     public boolean isVictory() {
-        return victory;
+        return levelProgression.isVictory();
+    }
+
+    public int getCurrentLevel() {
+        return levelProgression.getCurrentLevel();
     }
 
     private boolean isGameFinished() {
-        return gameState.isGameOver() || victory;
+        return gameState.isGameOver() || levelProgression.isVictory();
     }
 
     private boolean areAllEnemiesDefeated() {
-        return patrolWaveSpawned
-                && enemies.isEmpty()
-                && chaseEnemies.isEmpty()
+        if (!patrolWaveSpawned || !enemies.isEmpty()) {
+            return false;
+        }
+        if (levelProgression.getInitialChaseEnemyCount() == 0) {
+            return true;
+        }
+        return chaseEnemies.isEmpty()
                 && chaseRespawnQueue.isEmpty()
-                && chaseTotalSpawned >= CHASE_TOTAL_LIMIT;
+                && chaseTotalSpawned >= levelProgression.getChaseEnemyLimit();
     }
 
-    // Spawns three enemy spaceships evenly spaced across the top of the screen.
+    // Spawns this level's patrol enemies evenly across the top of the screen.
     // Each gets a staggered firing phase so they do not all shoot in unison.
     // The enemies are also registered as sprites so the existing draw loop
     // renders their ships each frame.
     private void spawnEnemies() {
         int w = getWidth();
         int topY = 40;
+        int enemyCount = levelProgression.getPatrolEnemyCount();
         patrolWaveSpawned = true;
-        for (int i = 0; i < 3; i++) {
-            double enemyX = w * (i + 1) / 4.0 - PatrolEnemy.getShipWidth() / 2.0;
+        for (int i = 0; i < enemyCount; i++) {
+            double enemyX = w * (i + 1) / (enemyCount + 1.0)
+                    - PatrolEnemy.getShipWidth() / 2.0;
             // Stagger the shots by a third of the interval per enemy.
             long offset = i * (PatrolEnemy.getShootIntervalMillis() / 3);
             PatrolEnemy enemy = new PatrolEnemy(enemyX, topY, offset);
@@ -349,17 +365,25 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         }
     }
 
-    // Spawns three stationary asteroid obstacles spread across the middle band
-    // of the screen. Their positions are chosen to clear the player's bottom
-    // centre spawn and the enemies' top-edge spawn points, so nothing overlaps
-    // on startup. They are registered as sprites so the existing draw loop
-    // renders them each frame.
+    // Spawns the level's stationary asteroid obstacles across the middle band
+    // of the screen. Their positions clear the player's bottom-centre spawn
+    // and enemy top-edge spawn points. They are registered as sprites so the
+    // existing draw loop renders them each frame.
     private void spawnAsteroids() {
         int w = getWidth();
         int h = getHeight();
         // Relative positions in the open middle band, converted to pixels.
-        double[][] rel = {{0.22, 0.40}, {0.66, 0.33}, {0.48, 0.62}};
-        for (double[] r : rel) {
+        double[][] positions;
+        if (levelProgression.getCurrentLevel() == 1) {
+            positions = new double[][] {{0.48, 0.42}};
+        } else {
+            positions = new double[][] {
+                    {0.22, 0.40}, {0.66, 0.33}, {0.48, 0.62},
+                    {0.48, 0.42}
+            };
+        }
+        for (int i = 0; i < levelProgression.getAsteroidCount(); i++) {
+            double[] r = positions[i];
             Asteroid a = new Asteroid(r[0] * w - Asteroid.DEFAULT_SIZE / 2.0,
                     r[1] * h - Asteroid.DEFAULT_SIZE / 2.0);
             asteroids.add(a);
@@ -367,12 +391,13 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         }
     }
 
-    // Spawns the two initial chasing enemies along with the patrol wave. They
-    // are placed near the top, on the side of the screen farthest from the
-    // player, and are registered as sprites so the draw loop renders them.
+    // Spawns the initial chasing enemies for this level along with its patrol
+    // wave. They are placed near the top, away from the player, and registered
+    // as sprites so the draw loop renders them.
     private void spawnChaseEnemies() {
-        spawnSingleChase();
-        spawnSingleChase();
+        for (int i = 0; i < levelProgression.getInitialChaseEnemyCount(); i++) {
+            spawnSingleChase();
+        }
     }
 
     // Spawns exactly one chasing enemy near the top of the screen on the side
@@ -383,10 +408,10 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         if (w <= 0) {
             return;
         }
-        if (chaseEnemies.size() >= CHASE_MAX_ON_SCREEN) {
+        if (chaseEnemies.size() >= levelProgression.getMaxChaseEnemiesOnScreen()) {
             return;
         }
-        if (chaseTotalSpawned >= CHASE_TOTAL_LIMIT) {
+        if (chaseTotalSpawned >= levelProgression.getChaseEnemyLimit()) {
             return;
         }
         int topY = 80;
@@ -403,7 +428,8 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
     // Records that one chase enemy has just been removed and should return
     // after the respawn delay (queued as a countdown in ticks).
     private void scheduleChaseRespawn() {
-        if (chaseTotalSpawned + chaseRespawnQueue.size() < CHASE_TOTAL_LIMIT) {
+        if (chaseTotalSpawned + chaseRespawnQueue.size()
+                < levelProgression.getChaseEnemyLimit()) {
             chaseRespawnQueue.add(CHASE_RESPAWN_TICKS);
         }
     }
@@ -422,11 +448,28 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         // the on-screen and total caps.
         while (!chaseRespawnQueue.isEmpty()
                 && chaseRespawnQueue.peekFirst() <= 0
-                && chaseEnemies.size() < CHASE_MAX_ON_SCREEN
-                && chaseTotalSpawned < CHASE_TOTAL_LIMIT) {
+                && chaseEnemies.size() < levelProgression.getMaxChaseEnemiesOnScreen()
+                && chaseTotalSpawned < levelProgression.getChaseEnemyLimit()) {
             chaseRespawnQueue.removeFirst();
             spawnSingleChase();
         }
+    }
+
+    // Clears the completed level while preserving the player's health and
+    // score. A fresh player, weapon and pickup timer start each new stage.
+    private void clearLevelEntities() {
+        sprites.clear();
+        enemies.clear();
+        chaseEnemies.clear();
+        asteroids.clear();
+        pickups.clear();
+        chaseRespawnQueue.clear();
+        chaseTotalSpawned = 0;
+        patrolWaveSpawned = false;
+        weapon = new Weapon();
+        pickupSpawner = new PickupSpawner();
+        player = new Player();
+        setPlayer(player);
     }
 
     // Method to add sprites to the game panel
@@ -467,6 +510,12 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
 
         if (isGameFinished()) {
             drawEndScreen((Graphics2D) g);
+            return;
+        }
+
+        if (levelProgression.isTransitioning()) {
+            drawHud((Graphics2D) g);
+            drawLevelTransition((Graphics2D) g);
             return;
         }
 
@@ -555,10 +604,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         g.drawString(health + "/" + GameState.MAX_HEALTH,
                 barX + trackW + 10, baseline + 9);
 
-        // Level, right-aligned in the strip. Static for now; level progression
-        // is a later step.
+        // Current level, right-aligned in the strip.
         g.setFont(new Font("Monospaced", Font.BOLD, 16));
-        String levelText = "LEVEL 1";
+        String levelText = "LEVEL " + levelProgression.getCurrentLevel();
         int lw = g.getFontMetrics().stringWidth(levelText);
         g.setColor(new Color(120, 220, 255));
         g.drawString(levelText, w - pad - lw, baseline + 8);
@@ -673,7 +721,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         chaseRespawnQueue.clear();
         chaseTotalSpawned = 0;
         patrolWaveSpawned = false;
-        victory = false;
+        levelProgression.reset();
         gameState.reset();
         weapon = new Weapon();
         pickupSpawner = new PickupSpawner();
@@ -695,10 +743,11 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
                 RenderingHints.VALUE_ANTIALIAS_ON);
         int cx = w / 2;
         int cy = h / 2;
-        String title = victory ? "VICTORY!" : "GAME OVER";
+        String title = levelProgression.isVictory() ? "VICTORY!" : "GAME OVER";
         g.setFont(new Font("SansSerif", Font.BOLD, 56));
         int titleWidth = g.getFontMetrics().stringWidth(title);
-        g.setColor(victory ? new Color(190, 240, 255) : new Color(255, 110, 120));
+        g.setColor(levelProgression.isVictory()
+                ? new Color(190, 240, 255) : new Color(255, 110, 120));
         g.drawString(title, cx - titleWidth / 2, cy - 70);
 
         g.setFont(new Font("SansSerif", Font.PLAIN, 22));
@@ -717,6 +766,32 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         g.drawString(hint, cx - hintWidth / 2, restartButton.y + restartButton.height + 24);
     }
 
+    private void drawLevelTransition(Graphics2D g) {
+        int cx = getWidth() / 2;
+        int cy = getHeight() / 2;
+        int boxWidth = Math.max(0, Math.min(440, getWidth() - 40));
+        int boxX = cx - boxWidth / 2;
+        int boxY = cy - 55;
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(new Color(5, 1, 20, 220));
+        g.fillRoundRect(boxX, boxY, boxWidth, 110, 18, 18);
+        g.setColor(new Color(120, 220, 255));
+        g.setStroke(new BasicStroke(2f));
+        g.drawRoundRect(boxX, boxY, boxWidth, 110, 18, 18);
+
+        g.setFont(new Font("SansSerif", Font.BOLD, 30));
+        String title = "LEVEL " + levelProgression.getNextLevel();
+        int titleWidth = g.getFontMetrics().stringWidth(title);
+        g.drawString(title, cx - titleWidth / 2, cy - 8);
+
+        g.setFont(new Font("SansSerif", Font.PLAIN, 16));
+        String message = "INCOMING";
+        int messageWidth = g.getFontMetrics().stringWidth(message);
+        g.setColor(new Color(200, 210, 240));
+        g.drawString(message, cx - messageWidth / 2, cy + 24);
+    }
+
     // --- Keyboard input: movement is continuous while a key is held down ---
 
     @Override
@@ -725,6 +800,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             if (e.getKeyCode() == KeyEvent.VK_R) {
                 restartGame();
             }
+            return;
+        }
+        if (levelProgression.isTransitioning()) {
             return;
         }
         // While on the title screen, Enter (or Return) starts the game and no
@@ -766,7 +844,8 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
 
     @Override
     public void keyReleased(KeyEvent e) {
-        if (!started || isGameFinished() || player == null) {
+        if (!started || isGameFinished()
+                || levelProgression.isTransitioning() || player == null) {
             return;
         }
         switch (e.getKeyCode()) {
