@@ -81,11 +81,11 @@ This feature changes the gameplay as the player will have to change their strate
 
 **Prompt(s):** I asked the agent to create a second type of enemy that continuously moves towards the player's current position. Unlike the patrolling enemies, these enemies would not shoot bullets and would instead damage the player by coming into contact with them.
 
-**Result:** ACCEPTED with a follow-up change. The chasing enemies followed the player properly, but they did not respawn after being destroyed.
+**Result:** REJECTED the initial implementation because the chasing enemies did not respawn after being destroyed. I gave the agent a follow-up prompt specifying how the respawning mechanic should work. ACCEPTED the updated implementation after verifying that the enemies were respawning properly.
 
-**Verified by:** Aarav Bora. I played the game and tested the chasing enemies by moving around the screen and destroying them. I noticed that after both enemies were destroyed, no new chasing enemies appeared.
+**Verified by:** Aarav Bora. I ran the game and tested the chasing enemies by moving around the screen and destroying them. I noticed that after both enemies were destroyed, no new chasing enemies appeared. After the changes were made, I ran the game again and verified that the enemies were respawning.
 
-**Went wrong:** Specification gap. In my original prompt I had specified that 2 chasing enemies should spawn, but I did not explain what should happen after they were destroyed. I asked the agent to implement a respawning mechanic with a 3 second delay, a maximum of 2 chasing enemies on the screen and a limit of 6 total enemies. After the follow-up implementation, I continued testing the game.
+**Went wrong:** Specification gap. In my original prompt, I had specified that 2 chasing enemies should spawn, but I did not mention what should happen after they were destroyed. I asked the agent to implement a respawning mechanic with a 3 second delay, a maximum of 2 chasing enemies on the screen and a limit of 6 total enemies. This fixed the issue without having to rewrite the entire chasing enemy implementation.
 
 ### Entry 4 - Asteroids and Managing AI Tasks (Step 3.2)
 
