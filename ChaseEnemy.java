@@ -31,6 +31,9 @@ public class ChaseEnemy implements Sprite {
     // Pixels the ship travels each tick, slightly slower than the player's 5.0
     private static final double SPEED = 4.0;
 
+    // Per-instance speed; the default constructor retains the original value.
+    private final double movementSpeed;
+
     // Position of the ship (top-left of its bounding box)
     private double x;
     private double y;
@@ -45,8 +48,20 @@ public class ChaseEnemy implements Sprite {
      * @param startY the initial y position (top edge of the ship)
      */
     public ChaseEnemy(double startX, double startY) {
+        this(startX, startY, SPEED);
+    }
+
+    /**
+     * Creates a chase enemy with a level-specific movement speed.
+     *
+     * @param startX       the initial x position
+     * @param startY       the initial y position
+     * @param movementSpeed pixels moved per tick
+     */
+    public ChaseEnemy(double startX, double startY, double movementSpeed) {
         this.x = startX;
         this.y = startY;
+        this.movementSpeed = movementSpeed;
     }
 
     // --- Pure movement logic (no rendering, fully testable) ---
@@ -54,9 +69,9 @@ public class ChaseEnemy implements Sprite {
     /**
      * Advances the ship one tick directly toward the supplied player position.
      * The direction vector is normalised (divided by its magnitude) before
-     * scaling by {@link #SPEED}, so the actual speed is the same in every
-     * direction, including diagonals. If the enemy is already exactly on top of
-     * the target, no movement occurs.
+     * scaling by the configured {@link #movementSpeed}, so the actual speed is
+     * the same in every direction, including diagonals. If the enemy is already
+     * exactly on top of the target, no movement occurs.
      *
      * @param playerX the x coordinate to home in on (player's left edge)
      * @param playerY the y coordinate to home in on (player's top edge)
@@ -83,8 +98,8 @@ public class ChaseEnemy implements Sprite {
         double nx = dx / dist;
         double ny = dy / dist;
 
-        this.x += nx * SPEED;
-        this.y += ny * SPEED;
+        this.x += nx * movementSpeed;
+        this.y += ny * movementSpeed;
     }
 
     /**
@@ -129,6 +144,10 @@ public class ChaseEnemy implements Sprite {
      */
     public static double getSpeed() {
         return SPEED;
+    }
+
+    public double getMovementSpeed() {
+        return movementSpeed;
     }
 
     // --- Rendering logic (kept separate from the movement above) ---

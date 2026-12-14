@@ -77,6 +77,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
     // True while the mouse hovers the Start button, used to highlight it.
     private boolean startButtonHovered = false;
     private boolean restartButtonHovered = false;
+    private boolean nPressed = false;
 
     // Positions and sizes of the stars in the background
     private final int[] starX;
@@ -178,11 +179,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         }
         trySpawnPickups();
         if (areAllEnemiesDefeated()) {
-            LevelProgression.Completion completion = levelProgression.completeLevel();
-            clearLevelEntities();
-            if (completion == LevelProgression.Completion.VICTORY) {
-                gameTimer.stop();
-            }
+            completeCurrentLevel(false);
         }
         repaint();
     }
@@ -352,13 +349,14 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         int w = getWidth();
         int topY = 40;
         int enemyCount = levelProgression.getPatrolEnemyCount();
+        long shootInterval = levelProgression.getPatrolShootIntervalMillis();
         patrolWaveSpawned = true;
         for (int i = 0; i < enemyCount; i++) {
             double enemyX = w * (i + 1) / (enemyCount + 1.0)
                     - PatrolEnemy.getShipWidth() / 2.0;
-            // Stagger the shots by a third of the interval per enemy.
-            long offset = i * (PatrolEnemy.getShootIntervalMillis() / 3);
-            PatrolEnemy enemy = new PatrolEnemy(enemyX, topY, offset);
+            long offset = i * (shootInterval / enemyCount);
+            PatrolEnemy enemy = new PatrolEnemy(enemyX, topY, offset,
+                    levelProgression.getPatrolEnemySpeed(), shootInterval);
             enemy.setAreaWidth(w);
             enemies.add(enemy);
             sprites.add(enemy);
@@ -419,7 +417,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         // Place the enemy on whichever half of the screen is farthest from the
         // player's current horizontal position.
         double center = (playerX < w / 2.0) ? w * 0.75 : w * 0.25;
-        ChaseEnemy enemy = new ChaseEnemy(center - ChaseEnemy.getShipWidth() / 2.0, topY);
+        ChaseEnemy enemy = new ChaseEnemy(
+                center - ChaseEnemy.getShipWidth() / 2.0, topY,
+                levelProgression.getChaseEnemySpeed());
         chaseEnemies.add(enemy);
         sprites.add(enemy);
         chaseTotalSpawned++;
@@ -470,6 +470,20 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         pickupSpawner = new PickupSpawner();
         player = new Player();
         setPlayer(player);
+    }
+
+    private void completeCurrentLevel(boolean skipRequested) {
+        LevelProgression.Completion completion = skipRequested
+                ? levelProgression.skipLevel()
+                : levelProgression.completeLevel();
+        if (completion == LevelProgression.Completion.IGNORED) {
+            return;
+        }
+        clearLevelEntities();
+        if (completion == LevelProgression.Completion.VICTORY) {
+            gameTimer.stop();
+        }
+        repaint();
     }
 
     // Method to add sprites to the game panel
@@ -653,6 +667,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         String[] lines = {
                 "MOVE    W A S D  or  Arrow Keys",
                 "SHOOT   Spacebar",
+                "SKIP    N  (advance level)",
                 "GOAL    Collect crystals, grab health, stay alive"
         };
         int maxLw = 0;
@@ -796,13 +811,20 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
 
     @Override
     public void keyPressed(KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.VK_N) {
+            if (!nPressed) {
+                nPressed = true;
+                if (started && !isGameFinished()
+                        && !levelProgression.isTransitioning()) {
+                    completeCurrentLevel(true);
+                }
+            }
+            return;
+        }
         if (isGameFinished()) {
             if (e.getKeyCode() == KeyEvent.VK_R) {
                 restartGame();
             }
-            return;
-        }
-        if (levelProgression.isTransitioning()) {
             return;
         }
         // While on the title screen, Enter (or Return) starts the game and no
@@ -812,6 +834,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             if (e.getKeyCode() == KeyEvent.VK_ENTER) {
                 startGame();
             }
+            return;
+        }
+        if (levelProgression.isTransitioning()) {
             return;
         }
         if (player == null) {
@@ -844,6 +869,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
 
     @Override
     public void keyReleased(KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.VK_N) {
+            nPressed = false;
+        }
         if (!started || isGameFinished()
                 || levelProgression.isTransitioning() || player == null) {
             return;

@@ -39,6 +39,19 @@ public final class LevelProgression {
     }
 
     /**
+     * Starts the normal transition for Levels 1 and 2, but never skips the
+     * final level.
+     *
+     * @return the result of requesting a level skip
+     */
+    public Completion skipLevel() {
+        if (currentLevel == MAX_LEVEL) {
+            return Completion.IGNORED;
+        }
+        return completeLevel();
+    }
+
+    /**
      * Advances the transition timer by one tick.
      *
      * @return true when the next level has become active
@@ -86,6 +99,28 @@ public final class LevelProgression {
         return currentLevel == 3 ? 5 : 3;
     }
 
+    public double getPatrolEnemySpeed() {
+        switch (currentLevel) {
+            case 1:
+                return 1.3;
+            case 2:
+                return 1.55;
+            default:
+                return 1.75;
+        }
+    }
+
+    public long getPatrolShootIntervalMillis() {
+        switch (currentLevel) {
+            case 1:
+                return 1800;
+            case 2:
+                return 1400;
+            default:
+                return 1200;
+        }
+    }
+
     public int getInitialChaseEnemyCount() {
         if (currentLevel == 1) {
             return 0;
@@ -99,6 +134,10 @@ public final class LevelProgression {
 
     public int getMaxChaseEnemiesOnScreen() {
         return currentLevel == 3 ? 3 : 2;
+    }
+
+    public double getChaseEnemySpeed() {
+        return currentLevel == 3 ? 4.1 : 3.8;
     }
 
     public int getAsteroidCount() {

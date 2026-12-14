@@ -7,7 +7,7 @@ import java.util.List;
  * PatrolEnemy class
  * The first enemy type. It slides horizontally back and forth across the top
  * of the screen, reversing direction whenever it reaches a side edge, and
- * drops {@link EnemyBullet}s downward on a fixed interval.
+ * drops {@link EnemyBullet}s downward at its configured interval.
  *
  * Like the player, the enemy keeps its game logic separate from its rendering
  * so the behaviour can be unit-tested with JUnit without a Graphics context:
@@ -48,6 +48,10 @@ public class PatrolEnemy implements Sprite {
     // Position of the ship (top-left of its bounding box)
     private double x;
     private double y;
+
+    // Per-instance difficulty values; defaults preserve the original behavior.
+    private final double movementSpeed;
+    private final long shootIntervalMillis;
 
     // Patrol direction: +1 moves right, -1 moves left
     private int direction;
@@ -92,7 +96,8 @@ public class PatrolEnemy implements Sprite {
      *                         starts (0 fires as soon as the interval elapses)
      */
     public PatrolEnemy(double startX, double startY, long fireOffsetMillis) {
-        this(startX, startY, fireOffsetMillis, System::currentTimeMillis);
+        this(startX, startY, fireOffsetMillis, SPEED, SHOOT_INTERVAL_MILLIS,
+                System::currentTimeMillis);
     }
 
     /**
@@ -104,13 +109,38 @@ public class PatrolEnemy implements Sprite {
      * @param clock            the time source to read the current time from
      */
     public PatrolEnemy(double startX, double startY, long fireOffsetMillis, Clock clock) {
+        this(startX, startY, fireOffsetMillis, SPEED, SHOOT_INTERVAL_MILLIS, clock);
+    }
+
+    /**
+     * Creates a patrol enemy with level-specific movement and firing values.
+     *
+     * @param startX             the initial x position
+     * @param startY             the initial y position
+     * @param fireOffsetMillis   the initial firing-phase offset
+     * @param movementSpeed      horizontal pixels moved per tick
+     * @param shootIntervalMillis milliseconds between shots
+     */
+    public PatrolEnemy(double startX, double startY, long fireOffsetMillis,
+            double movementSpeed, long shootIntervalMillis) {
+        this(startX, startY, fireOffsetMillis, movementSpeed, shootIntervalMillis,
+                System::currentTimeMillis);
+    }
+
+    /**
+     * Full constructor with configurable difficulty and an injectable clock.
+     */
+    public PatrolEnemy(double startX, double startY, long fireOffsetMillis,
+            double movementSpeed, long shootIntervalMillis, Clock clock) {
         this.x = startX;
         this.y = startY;
         this.direction = 1; // start moving right
         this.bullets = new ArrayList<>();
         this.clock = clock;
+        this.movementSpeed = movementSpeed;
+        this.shootIntervalMillis = shootIntervalMillis;
         // Offset the timer so staggered enemies do not shoot in sync.
-        this.lastShotMillis = clock.millis() - SHOOT_INTERVAL_MILLIS + fireOffsetMillis;
+        this.lastShotMillis = clock.millis() - shootIntervalMillis + fireOffsetMillis;
     }
 
     // --- Pure movement logic (no rendering, fully testable) ---
@@ -133,7 +163,7 @@ public class PatrolEnemy implements Sprite {
      * yet known, the ship simply travels in its current direction.
      */
     public void stepMovement() {
-        this.x += direction * SPEED;
+        this.x += direction * movementSpeed;
 
         if (areaWidth > 0) {
             double maxLeft = areaWidth - SHIP_WIDTH;
@@ -156,7 +186,7 @@ public class PatrolEnemy implements Sprite {
      * @return true if the shoot interval has fully elapsed
      */
     public boolean canFire() {
-        return clock.millis() - lastShotMillis >= SHOOT_INTERVAL_MILLIS;
+        return clock.millis() - lastShotMillis >= shootIntervalMillis;
     }
 
     /**
@@ -243,6 +273,14 @@ public class PatrolEnemy implements Sprite {
 
     public static double getSpeed() {
         return SPEED;
+    }
+
+    public double getMovementSpeed() {
+        return movementSpeed;
+    }
+
+    public long getShootingIntervalMillis() {
+        return shootIntervalMillis;
     }
 
     public static long getShootIntervalMillis() {
