@@ -54,6 +54,9 @@ public final class GameState {
     /** Score awarded when the player collects an energy crystal. */
     public static final int CRYSTAL_POINTS = 50;
 
+    /** Score awarded for defeating the final-level boss. */
+    public static final int BOSS_POINTS = 1000;
+
     // Current hit points, always kept within [0, MAX_HEALTH].
     private int health;
 
@@ -145,6 +148,17 @@ public final class GameState {
             return;
         }
         score += CRYSTAL_POINTS;
+    }
+
+    /**
+     * Awards points for defeating the boss. If the game is already over, this
+     * does nothing.
+     */
+    public void addBossKill() {
+        if (isGameOver()) {
+            return;
+        }
+        score += BOSS_POINTS;
     }
 
     /**

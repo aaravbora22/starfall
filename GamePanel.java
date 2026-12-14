@@ -35,6 +35,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
     // The chase enemies that continuously home in on the player
     private final ArrayList<ChaseEnemy> chaseEnemies;
 
+    // The final-level boss, which replaces the regular enemy waves on Level 3.
+    private Boss boss;
+
     // The stationary asteroids that act as obstacles. The player cannot fly
     // through them and any bullet (player or enemy) is absorbed on contact.
     private final ArrayList<Asteroid> asteroids;
@@ -146,19 +149,24 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             double muzzleY = player.getNoseTopY();
             weapon.update(muzzleX, muzzleY);
         }
-        // Spawn the patrol enemies once the frame width is known, then advance
-        // each enemy (movement, bullets, and timed firing).
-        if (!patrolWaveSpawned && getWidth() > 0) {
-            spawnEnemies();
-        }
         // Spawn asteroid obstacles once the frame width is known.
         if (asteroids.isEmpty() && getWidth() > 0) {
             spawnAsteroids();
         }
-        // Seed the chase wave for this level once the frame width is known.
-        if (levelProgression.getInitialChaseEnemyCount() > 0
-                && chaseTotalSpawned == 0 && getWidth() > 0) {
-            spawnChaseEnemies();
+        if (levelProgression.getCurrentLevel() == LevelProgression.MAX_LEVEL) {
+            if (boss == null && getWidth() > 0) {
+                spawnBoss();
+            }
+        } else {
+            // Spawn the patrol enemies once the frame width is known.
+            if (!patrolWaveSpawned && getWidth() > 0) {
+                spawnEnemies();
+            }
+            // Seed the chase wave for this level once the frame width is known.
+            if (levelProgression.getInitialChaseEnemyCount() > 0
+                    && chaseTotalSpawned == 0 && getWidth() > 0) {
+                spawnChaseEnemies();
+            }
         }
         // Process chase enemy respawns: decrement pending timers and bring back
         // enemies when their delay has elapsed, respecting both spawn caps.
@@ -170,6 +178,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             for (ChaseEnemy enemy : chaseEnemies) {
                 enemy.update(player.getX(), player.getY());
             }
+        }
+        if (boss != null) {
+            boss.update(getWidth());
         }
         handleCollisions();
         if (gameState.isGameOver()) {
@@ -232,6 +243,10 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
             sprites.remove(dead);
             gameState.addChaseEnemyKill();
             scheduleChaseRespawn();
+        }
+
+        if (boss != null && Collision.resolvePlayerBulletsVsBoss(weapon, boss)) {
+            gameState.addBossKill();
         }
 
         if (player != null) {
@@ -330,6 +345,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
     }
 
     private boolean areAllEnemiesDefeated() {
+        if (levelProgression.getCurrentLevel() == LevelProgression.MAX_LEVEL) {
+            return boss != null && boss.isDefeated();
+        }
         if (!patrolWaveSpawned || !enemies.isEmpty()) {
             return false;
         }
@@ -396,6 +414,11 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         for (int i = 0; i < levelProgression.getInitialChaseEnemyCount(); i++) {
             spawnSingleChase();
         }
+    }
+
+    private void spawnBoss() {
+        boss = new Boss((getWidth() - Boss.getBossWidth()) / 2.0, 90);
+        sprites.add(boss);
     }
 
     // Spawns exactly one chasing enemy near the top of the screen on the side
@@ -466,6 +489,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         chaseRespawnQueue.clear();
         chaseTotalSpawned = 0;
         patrolWaveSpawned = false;
+        boss = null;
         weapon = new Weapon();
         pickupSpawner = new PickupSpawner();
         player = new Player();
@@ -555,6 +579,9 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
 
         // Draw the heads-up display. This is read-only presentation.
         drawHud(g2d);
+        if (boss != null) {
+            drawBossHealthBar(g2d);
+        }
     }
 
     // Draws the heads-up display across a thin, semi-transparent strip pinned
@@ -624,6 +651,31 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         int lw = g.getFontMetrics().stringWidth(levelText);
         g.setColor(new Color(120, 220, 255));
         g.drawString(levelText, w - pad - lw, baseline + 8);
+    }
+
+    private void drawBossHealthBar(Graphics2D g) {
+        int barWidth = Math.min(300, getWidth() - 24);
+        if (barWidth <= 0) {
+            return;
+        }
+        int x = (getWidth() - barWidth) / 2;
+        int y = 52;
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setFont(new Font("Monospaced", Font.BOLD, 12));
+        g.setColor(new Color(235, 210, 230));
+        g.drawString("BOSS  PHASE " + (boss.getPhase().ordinal() + 1), x, y);
+
+        int barY = y + 5;
+        int barHeight = 12;
+        g.setColor(new Color(45, 28, 48));
+        g.fillRoundRect(x, barY, barWidth, barHeight, 8, 8);
+        double healthRatio = (double) boss.getHealth() / Boss.MAX_HEALTH;
+        int fillWidth = (int) Math.round(barWidth * healthRatio);
+        g.setColor(new Color(235, 55, 110));
+        g.fillRoundRect(x, barY, fillWidth, barHeight, 8, 8);
+        g.setColor(new Color(255, 180, 210));
+        g.drawRoundRect(x, barY, barWidth, barHeight, 8, 8);
     }
 
     // Draws the title screen shown before the player starts: the game name, a
@@ -736,6 +788,7 @@ class GamePanel extends JPanel implements KeyListener, MouseListener, MouseMotio
         chaseRespawnQueue.clear();
         chaseTotalSpawned = 0;
         patrolWaveSpawned = false;
+        boss = null;
         levelProgression.reset();
         gameState.reset();
         weapon = new Weapon();

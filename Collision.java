@@ -9,6 +9,7 @@ import java.util.List;
  * collisions for this game:
  * <ul>
  *   <li>player {@link Bullet}s against {@link PatrolEnemy} ships,</li>
+ *   <li>player {@link Bullet}s against the {@link Boss},</li>
  *   <li>enemy {@link EnemyBullet}s against the {@link Player},</li>
  *   <li>enemy ships directly against the {@link Player}.</li>
  * </ul>
@@ -21,9 +22,8 @@ import java.util.List;
  * and {@link Player} objects, calls one of the {@code resolve*} methods, and
  * asserts on the returned flags and on the resulting bullet/enemy lists.
  *
- * All {@code resolve*} methods mutate only the bullet lists (removing the
- * projectiles that hit) and never touch a Graphics object, so they stay
- * completely separate from the rendering code.
+ * The collision resolvers consume projectiles that hit and never touch a
+ * Graphics object. Boss hits also delegate health changes to {@link Boss}.
  *
  * @author Purdue CS
  * @version April 10, 2026
@@ -263,6 +263,33 @@ public final class Collision {
             }
         }
         return destroyed;
+    }
+
+    /**
+     * Tests player bullets against the boss. Every overlapping bullet is
+     * consumed and applies one boss hit.
+     *
+     * @param weapon the player's weapon whose bullets are tested and culled
+     * @param boss the boss to test against
+     * @return true only if this call defeated the boss
+     */
+    public static boolean resolvePlayerBulletsVsBoss(Weapon weapon, Boss boss) {
+        boolean defeated = false;
+        List<Bullet> bullets = weapon.getBullets();
+        Iterator<Bullet> bit = bullets.iterator();
+        while (bit.hasNext()) {
+            Bullet bullet = bit.next();
+            if (overlaps(bullet.getX(), bullet.getY(),
+                    Bullet.getWidth(), Bullet.getHeight(),
+                    boss.getX(), boss.getY(),
+                    Boss.getBossWidth(), Boss.getBossHeight())) {
+                bit.remove();
+                if (boss.takeBulletHit()) {
+                    defeated = true;
+                }
+            }
+        }
+        return defeated;
     }
 
     /**
